@@ -6,6 +6,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { usePersonaStore, type PersonaKind } from '../../store/persona.store';
 import { useShopStore } from '../../store/shop.store';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 /**
  * Topbar dropdown that lets a user with an active employment toggle between
@@ -67,7 +68,7 @@ export function PersonaSwitcher() {
 
   return (
     <div ref={ref} className="relative">
-      <button
+      <Button variant="plain"
         onClick={() => setOpen((o) => !o)}
         className="hidden md:flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium transition-colors"
         style={{
@@ -95,7 +96,7 @@ export function PersonaSwitcher() {
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
-      </button>
+      </Button>
 
       {open && (
         <div
@@ -111,7 +112,7 @@ export function PersonaSwitcher() {
           >
             {t.persona.viewAs}
           </div>
-          <button
+          <Button variant="plain"
             onClick={() => choose('self')}
             className="w-full flex items-start gap-3 px-3 py-2.5 text-left transition-colors"
             style={{
@@ -132,8 +133,8 @@ export function PersonaSwitcher() {
                 ✓
               </span>
             )}
-          </button>
-          <button
+          </Button>
+          <Button variant="plain"
             onClick={() => choose('employer')}
             className="w-full flex items-start gap-3 px-3 py-2.5 text-left transition-colors"
             style={{
@@ -154,7 +155,7 @@ export function PersonaSwitcher() {
                 ✓
               </span>
             )}
-          </button>
+          </Button>
         </div>
       )}
     </div>

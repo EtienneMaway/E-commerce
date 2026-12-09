@@ -18,6 +18,7 @@ import {
 } from '../../../lib/utils';
 import { useT } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/Toast';
+import { Button } from '../../../components/ui/Button';
 
 const fc = (v: string | number): string => Number(v).toLocaleString('fr-CD');
 
@@ -174,9 +175,9 @@ export default function HandoverDetail({
                   </p>
                 </div>
               </div>
-              <button className="btn btn-ghost shrink-0" onClick={onClose}>
+              <Button variant="ghost" className="shrink-0" onClick={onClose}>
                 {t.custody.close}
-              </button>
+              </Button>
             </div>
 
             <div className="p-6">
@@ -319,12 +320,12 @@ export default function HandoverDetail({
                         <span className="tabular-nums font-medium">{fc(a.amountFc)} FC</span>
                       )}
                       {h.status === 'PENDING' && canWrite && (
-                        <button
-                          className="btn btn-ghost text-xs"
+                        <Button variant="ghost"
+                          className="text-xs"
                           onClick={() => removeLine.mutate(a.id)}
                         >
                           Remove
-                        </button>
+                        </Button>
                       )}
                     </span>
                   </div>
@@ -367,13 +368,12 @@ export default function HandoverDetail({
                         onChange={(e) => setNote(e.target.value)}
                         placeholder={t.custody.whyRequired}
                       />
-                      <button
-                        className="btn btn-secondary"
+                      <Button variant="secondary"
                         disabled={!note.trim() || (isCashLine && !amount.trim()) || addLine.isPending}
                         onClick={() => addLine.mutate()}
                       >
                         Add
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -391,20 +391,18 @@ export default function HandoverDetail({
                         onChange={(e) => setRejectReason(e.target.value)}
                         placeholder={t.custody.sendBackReason}
                       />
-                      <button
-                        className="btn btn-secondary"
+                      <Button variant="secondary"
                         disabled={reject.isPending}
                         onClick={() => reject.mutate()}
                       >
                         {t.custody.sendBack}
-                      </button>
-                      <button
-                        className="btn btn-primary"
+                      </Button>
+                      <Button variant="primary"
                         disabled={approve.isPending}
                         onClick={() => approve.mutate()}
                       >
                         {approve.isPending ? t.custody.settling : t.custody.settle}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 </>

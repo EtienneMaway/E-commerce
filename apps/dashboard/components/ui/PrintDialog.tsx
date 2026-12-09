@@ -14,6 +14,7 @@ import {
   printReceiptToBluetooth,
 } from '../../lib/bluetooth-printer';
 import { buildThermalReceiptHtml, type ReceiptData } from '../../lib/thermal-receipt';
+import { Button } from './Button';
 
 interface Props {
   open: boolean;
@@ -115,28 +116,17 @@ export function PrintDialog({ open, onClose, buildHtml, buildReceiptData }: Prop
             style={{ borderColor: 'var(--border)' }}
           >
             {(['USD', 'FC'] as const).map((c) => (
-              <button
+              <Button variant="pill" active={currency === c}
                 key={c}
                 type="button"
                 onClick={() => {
                   if (c === 'FC' && !canUseFC) return;
                   setCurrency(c);
                 }}
-                className="flex-1 px-4 py-2.5 text-sm font-semibold transition-colors"
-                style={{
-                  background:
-                    currency === c
-                      ? c === 'FC'
-                        ? 'var(--warning)'
-                        : 'var(--primary)'
-                      : 'var(--surface)',
-                  color: currency === c ? '#fff' : 'var(--foreground)',
-                  opacity: c === 'FC' && !canUseFC ? 0.4 : 1,
-                  cursor: c === 'FC' && !canUseFC ? 'not-allowed' : 'pointer',
-                }}
+                className="flex-1"
               >
                 {c === 'USD' ? '$ USD' : 'FC'}
-              </button>
+              </Button>
             ))}
           </div>
           {currency === 'FC' && canUseFC && (
@@ -168,24 +158,24 @@ export function PrintDialog({ open, onClose, buildHtml, buildReceiptData }: Prop
 
         <div className="flex flex-col gap-2">
           {showThermal && (
-            <button
+            <Button variant="primary"
               onClick={handleThermalPrint}
               disabled={thermalState === 'printing'}
-              className="btn btn-primary w-full"
+              className="w-full"
               style={{
                 opacity: thermalState === 'printing' ? 0.6 : 1,
                 cursor: thermalState === 'printing' ? 'wait' : 'pointer',
               }}
             >
               🖨️ {thermalState === 'printing' ? t.print.printing : t.print.thermalBtn}
-            </button>
+            </Button>
           )}
-          <button onClick={handlePrint} className="btn btn-secondary w-full">
+          <Button variant="secondary" onClick={handlePrint} className="w-full">
             {showThermal ? t.print.browserBtn : t.print.printBtn}
-          </button>
-          <button onClick={onClose} className="btn btn-ghost w-full">
+          </Button>
+          <Button variant="ghost" onClick={onClose} className="w-full">
             {t.common.cancel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -38,6 +38,7 @@ import {
   breakdownQuantity,
   formatBreakdown,
 } from '../../../../lib/utils';
+import { Button } from '../../../../components/ui/Button';
 
 const STATUS_COLORS: Record<SalaryPaymentStatus, { bg: string; fg: string }> = {
   PENDING_CONFIRMATION: { bg: 'rgba(245,158,11,0.15)', fg: '#F59E0B' },
@@ -155,13 +156,12 @@ export default function EmployeePayrollPage() {
   return (
     <div className="p-6 max-w-5xl mx-auto">
       <div className="mb-4">
-        <button
+        <Button variant="link"
           onClick={() => router.push('/employees')}
-          className="text-sm opacity-70 hover:opacity-100"
-          style={{ color: 'var(--primary-dark)' }}
+          className="text-sm"
         >
           {t.employees.backToEmployees}
-        </button>
+        </Button>
       </div>
 
       <div className="flex items-start justify-between gap-4 flex-wrap mb-6">
@@ -266,14 +266,12 @@ export default function EmployeePayrollPage() {
                   className="px-3 py-1.5 rounded-md border bg-transparent text-sm"
                   style={{ borderColor: 'rgba(127,127,127,0.3)', colorScheme: 'dark' }}
                 />
-                <button
+                <Button variant="primary"
                   onClick={() => setShowRecord(true)}
                   disabled={isClosed || !employment.payrollActive || !employment.monthlyPay}
-                  className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-                  style={{ background: 'var(--primary)' }}
                 >
                   {t.employees.recordPayment}
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -300,14 +298,12 @@ export default function EmployeePayrollPage() {
                         : t.employees.commissionClearedHint}
                     </p>
                   </div>
-                  <button
+                  <Button variant="success"
                     onClick={() => setShowPayCommission(true)}
                     disabled={isClosed || !employment.payrollActive || !employment.commissionPct}
-                    className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-                    style={{ background: '#10B981' }}
                   >
                     {t.employees.payCommission}
-                  </button>
+                  </Button>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <SummaryCard
@@ -526,13 +522,11 @@ function ProfilePanel({
       <div className="flex items-center justify-between mb-4">
         <h2 className="font-semibold">{t.employees.profile}</h2>
         {!disabled && (
-          <button
+          <Button variant="secondary" size="sm"
             onClick={() => setEditing(true)}
-            className="px-2.5 py-1 rounded-md text-xs"
-            style={{ border: '1px solid rgba(127,127,127,0.3)' }}
           >
             {t.employees.edit}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -629,9 +623,9 @@ function EditProfileModal({
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">{t.employees.editProfileTitle}</h2>
-          <button onClick={onClose} className="text-xl leading-none opacity-60 hover:opacity-100">
+          <Button variant="icon" onClick={onClose}>
             ×
-          </button>
+          </Button>
         </div>
 
         <div className="space-y-3">
@@ -674,21 +668,17 @@ function EditProfileModal({
             <div className="text-xs" style={{ color: '#EF4444' }}>{getErrorMessage(m.error)}</div>
           )}
           <div className="flex justify-end gap-2 pt-2">
-            <button
+            <Button variant="secondary"
               onClick={onClose}
-              className="px-3 py-1.5 rounded-md text-sm"
-              style={{ border: '1px solid rgba(127,127,127,0.3)' }}
             >
               {t.employees.cancel}
-            </button>
-            <button
+            </Button>
+            <Button variant="primary"
               onClick={() => m.mutate()}
               disabled={!name || m.isPending}
-              className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-              style={{ background: 'var(--primary)' }}
             >
               {m.isPending ? t.employees.saving : t.employees.save}
-            </button>
+            </Button>
           </div>
         </div>
       </div>
@@ -888,14 +878,12 @@ function MiniOversight({
         {/* Hidden rather than disabled when the viewer cannot consign at all —
             a permanently greyed button just raises questions. */}
         {can('consignments.send') && (
-          <button
+          <Button variant="primary"
             onClick={() => setGiveOpen(true)}
             disabled={!canGive}
-            className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-            style={{ background: 'var(--primary)' }}
           >
             {t.employees.miniGiveProducts}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -930,23 +918,16 @@ function MiniOversight({
         {(() => {
           const prevEnabled = cycleIdx !== 0;
           const nextEnabled = !isCurrentCycle;
-          // Clickable arrows get an indigo accent (border + tint + text) so it's
-          // obvious which direction you can still navigate; the end of the range
-          // reads as a muted, plainly-disabled button.
-          const navStyle = (enabled: boolean) =>
-            enabled
-              ? { borderColor: 'rgba(var(--primary-rgb),0.5)', color: 'var(--primary-dark)', background: 'rgba(var(--primary-rgb),0.08)' }
-              : { borderColor: 'rgba(127,127,127,0.25)' };
+          // Arrows are standard small buttons; the end of the range shows disabled.
           return (
         <>
-        <button
+        <Button variant="secondary" size="sm"
           onClick={() => setNavOffset((o) => Math.min(cycleCount, o + 1))}
           disabled={!prevEnabled}
-          className="px-2.5 py-1 rounded-md border font-medium transition-colors disabled:opacity-30 disabled:font-normal"
-          style={navStyle(prevEnabled)}
+          
         >
           ← {t.employees.miniCyclePrev}
-        </button>
+        </Button>
         <div className="text-center min-w-[10rem]">
           <div className="font-medium">
             {isCurrentCycle
@@ -959,14 +940,13 @@ function MiniOversight({
             {windowToMs != null ? formatDate(new Date(windowToMs).toISOString()) : t.employees.miniCycleNow}
           </div>
         </div>
-        <button
+        <Button variant="secondary" size="sm"
           onClick={() => setNavOffset((o) => Math.max(0, o - 1))}
           disabled={!nextEnabled}
-          className="px-2.5 py-1 rounded-md border font-medium transition-colors disabled:opacity-30 disabled:font-normal"
-          style={navStyle(nextEnabled)}
+          
         >
           {t.employees.miniCycleNext} →
-        </button>
+        </Button>
         </>
           );
         })()}
@@ -1286,22 +1266,18 @@ function HandoverRow({ handover, onChange, liveRate, ppcMap }: { handover: MiniS
           </span>
           {isPending && (
             <div className="flex items-center gap-2">
-              <button
+              <Button variant="success" size="sm"
                 onClick={() => approveM.mutate()}
                 disabled={busy}
-                className="px-3 py-1.5 rounded-md text-xs font-medium text-white disabled:opacity-50"
-                style={{ background: '#10B981' }}
               >
                 {approveM.isPending ? t.employees.miniApproving : t.employees.miniApprove}
-              </button>
-              <button
+              </Button>
+              <Button variant="secondary" size="sm"
                 onClick={() => rejectM.mutate()}
                 disabled={busy}
-                className="px-3 py-1.5 rounded-md text-xs disabled:opacity-50"
-                style={{ border: '1px solid rgba(239,68,68,0.4)', color: '#F87171' }}
               >
                 {rejectM.isPending ? t.employees.miniRejecting : t.employees.miniReject}
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -1366,13 +1342,12 @@ function ExpenseAllowanceControl({
           <span className="text-xs opacity-60">
             {daily ? t.employees.fullAllowanceHint : t.employees.miniAllowanceHint}
           </span>
-          <button
+          <Button variant="link"
             onClick={() => { setPct(current); setEditing(true); }}
-            className="text-xs font-medium ml-auto"
-            style={{ color: 'var(--primary-dark)' }}
+            className="ml-auto text-xs"
           >
             {t.employees.miniAllowanceEdit}
-          </button>
+          </Button>
         </>
       ) : (
         <>
@@ -1385,20 +1360,17 @@ function ExpenseAllowanceControl({
             style={{ width: 80, padding: '4px 8px', fontSize: 12 }}
           />
           <span className="text-xs opacity-60">%</span>
-          <button
+          <Button variant="success" size="sm"
             onClick={() => m.mutate()}
             disabled={m.isPending || pct.trim() === ''}
-            className="px-2 py-1 rounded-md text-xs font-medium text-white disabled:opacity-50"
-            style={{ background: '#10B981' }}
           >
             {m.isPending ? t.employees.miniApproving : t.employees.miniAllowanceSave}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             onClick={() => { setEditing(false); setPct(current); }}
-            className="px-2 py-1 rounded-md text-xs opacity-60"
           >
             {t.common.cancel}
-          </button>
+          </Button>
           <span className="text-xs opacity-60 w-full">
             {daily ? t.employees.fullAllowanceRangeHint : t.employees.miniAllowanceRangeHint}
           </span>
@@ -1499,7 +1471,7 @@ function UnsoldStockDialog({
       >
         <div className="flex items-start justify-between mb-1">
           <h2 className="text-lg font-bold">{t.employees.miniUnsoldTitle}</h2>
-          <button onClick={onClose} style={{ color: 'var(--muted)' }}>✕</button>
+          <Button variant="icon" onClick={onClose}>✕</Button>
         </div>
         <p className="text-xs opacity-60 mb-4">{t.employees.miniUnsoldSub(miniUsername)}</p>
 
@@ -1581,7 +1553,7 @@ function UnsoldStockDialog({
           </div>
         )}
 
-        <button onClick={onClose} className="btn btn-secondary w-full mt-5">{t.common.close}</button>
+        <Button variant="secondary" onClick={onClose} className="w-full mt-5">{t.common.close}</Button>
       </div>
     </div>
   );
@@ -1682,9 +1654,9 @@ function CycleTeamPanel({
           {t.employees.miniTeamTitle}
         </h3>
         {!adding && (
-          <button onClick={() => setAdding(true)} className="text-xs font-medium" style={{ color: 'var(--primary-dark)' }}>
+          <Button variant="link" onClick={() => setAdding(true)} className="text-xs">
             {t.employees.miniHoTeamAdd}
-          </button>
+          </Button>
         )}
       </div>
       <p className="text-xs opacity-60 mb-2">
@@ -1708,20 +1680,17 @@ function CycleTeamPanel({
             className="input"
             style={{ width: 150, padding: '4px 8px', fontSize: 12 }}
           />
-          <button
+          <Button variant="success" size="sm"
             onClick={() => addM.mutate()}
             disabled={!name.trim() || addM.isPending}
-            className="px-2 py-1 rounded-md text-xs font-medium text-white disabled:opacity-50"
-            style={{ background: '#10B981' }}
           >
             {addM.isPending ? t.employees.miniApproving : t.employees.miniHoTeamSave}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             onClick={() => { setAdding(false); setName(''); setPhone(''); }}
-            className="px-2 py-1 rounded-md text-xs opacity-60"
           >
             {t.common.cancel}
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1736,14 +1705,13 @@ function CycleTeamPanel({
               <span className="font-medium">{m.name}</span>
               <span className="text-xs opacity-60">{m.phone ?? t.employees.miniTeamNoPhone}</span>
               {m.removable && (
-                <button
+                <Button variant="icon" size="sm"
                   onClick={() => removeM.mutate(m.id)}
                   disabled={removeM.isPending}
-                  className="text-xs opacity-40 hover:opacity-100 disabled:opacity-20"
                   title={t.employees.miniHoTeamRemove}
                 >
                   ✕
-                </button>
+                </Button>
               )}
             </span>
           ))}
@@ -1800,23 +1768,23 @@ function HandoverTeam({ handover, onChange }: { handover: MiniSettlement; onChan
               {i > 0 && ', '}
               <span className="opacity-80">{m.phone ? `${m.name} (${m.phone})` : m.name}</span>
               {m.removable && (
-                <button
+                <Button variant="icon"
                   onClick={() => removeM.mutate(m.id)}
                   disabled={removeM.isPending}
-                  className="ml-1 opacity-40 hover:opacity-100 disabled:opacity-20"
+                  className="ml-1"
                   title={t.employees.miniHoTeamRemove}
                 >
                   ✕
-                </button>
+                </Button>
               )}
             </span>
           ))}
         </span>
       )}
       {!adding ? (
-        <button onClick={() => setAdding(true)} className="ml-2" style={{ color: 'var(--primary-dark)' }}>
+        <Button variant="link" onClick={() => setAdding(true)} className="ml-2">
           {t.employees.miniHoTeamAdd}
-        </button>
+        </Button>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
           <input
@@ -1834,20 +1802,17 @@ function HandoverTeam({ handover, onChange }: { handover: MiniSettlement; onChan
             className="input"
             style={{ width: 140, padding: '4px 8px', fontSize: 12 }}
           />
-          <button
+          <Button variant="success" size="sm"
             onClick={() => addM.mutate()}
             disabled={!name.trim() || addM.isPending}
-            className="px-2 py-1 rounded-md text-xs font-medium text-white disabled:opacity-50"
-            style={{ background: '#10B981' }}
           >
             {addM.isPending ? t.employees.miniApproving : t.employees.miniHoTeamSave}
-          </button>
-          <button
+          </Button>
+          <Button variant="ghost" size="sm"
             onClick={() => { setAdding(false); setName(''); setPhone(''); }}
-            className="px-2 py-1 rounded-md text-xs opacity-60"
           >
             {t.common.cancel}
-          </button>
+          </Button>
         </div>
       )}
       {!!err && <div className="mt-1" style={{ color: '#EF4444' }}>{getErrorMessage(err)}</div>}
@@ -1873,14 +1838,13 @@ function Pager({
   if (pageCount <= 1) return null; // a single page (≤ pageSize rows) needs no controls
   const start = page * pageSize + 1;
   const end = Math.min(total, (page + 1) * pageSize);
-  const btn = 'px-2 py-0.5 rounded border disabled:opacity-30';
   return (
     <div className="flex items-center justify-between mt-2 text-xs opacity-70">
       <span className="tabular-nums">{start}–{end} / {total}</span>
       <div className="flex items-center gap-2">
-        <button onClick={onPrev} disabled={page === 0} className={btn} style={{ borderColor: 'rgba(127,127,127,0.3)' }}>←</button>
+        <Button variant="secondary" size="sm" onClick={onPrev} disabled={page === 0}>←</Button>
         <span className="tabular-nums">{page + 1} / {pageCount}</span>
-        <button onClick={onNext} disabled={page >= pageCount - 1} className={btn} style={{ borderColor: 'rgba(127,127,127,0.3)' }}>→</button>
+        <Button variant="secondary" size="sm" onClick={onNext} disabled={page >= pageCount - 1}>→</Button>
       </div>
     </div>
   );
@@ -1917,28 +1881,23 @@ function SummaryCard({
     );
   }
   return (
-    <button
+    <Button variant="plain"
       onClick={onClick}
       className="p-3 rounded-lg border text-left w-full transition-colors hover:bg-[rgba(var(--primary-rgb),0.06)]"
       style={{ borderColor: 'rgba(var(--primary-rgb),0.4)' }}
     >
       {body}
-    </button>
+    </Button>
   );
 }
 
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button
+    <Button variant="pill" active={active}
       onClick={onClick}
-      className="px-4 py-2 text-sm font-medium transition-colors"
-      style={{
-        color: active ? 'var(--primary-dark)' : 'rgba(127,127,127,0.8)',
-        borderBottom: active ? '2px solid var(--primary-dark)' : '2px solid transparent',
-      }}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -1952,18 +1911,9 @@ function FilterPill({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      onClick={onClick}
-      className="px-2.5 py-1 rounded-md font-medium transition-colors"
-      style={{
-        background: active ? 'rgba(var(--primary-rgb),0.15)' : 'transparent',
-        color: active ? 'var(--primary-dark)' : 'rgba(127,127,127,0.8)',
-        border: '1px solid',
-        borderColor: active ? 'rgba(var(--primary-rgb),0.3)' : 'rgba(127,127,127,0.2)',
-      }}
-    >
+    <Button variant="pill" active={active} onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -2009,21 +1959,17 @@ function SalaryPanel({
               style={{ borderColor: 'rgba(127,127,127,0.3)' }}
               placeholder="0.00"
             />
-            <button
+            <Button variant="primary"
               onClick={() => m.mutate(value)}
               disabled={m.isPending}
-              className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-              style={{ background: 'var(--primary)' }}
             >
               {t.employees.save}
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary"
               onClick={() => { setEditing(false); setValue(employment.monthlyPay ?? ''); }}
-              className="px-3 py-1.5 rounded-md text-sm"
-              style={{ border: '1px solid rgba(127,127,127,0.3)' }}
             >
               {t.employees.cancel}
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="flex items-center gap-3">
@@ -2031,13 +1977,11 @@ function SalaryPanel({
               {employment.monthlyPay ? formatCurrency(employment.monthlyPay) : t.employees.notSet}
             </span>
             {!disabled && (
-              <button
+              <Button variant="secondary" size="sm"
                 onClick={() => setEditing(true)}
-                className="px-2.5 py-1 rounded-md text-xs"
-                style={{ border: '1px solid rgba(127,127,127,0.3)' }}
               >
                 {employment.monthlyPay ? t.employees.editBtn : t.employees.setBtn}
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -2098,21 +2042,17 @@ function CommissionControl({
             placeholder="10"
           />
           <span className="text-sm opacity-70">%</span>
-          <button
+          <Button variant="primary"
             onClick={() => m.mutate(value)}
             disabled={m.isPending}
-            className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-            style={{ background: 'var(--primary)' }}
           >
             {t.employees.save}
-          </button>
-          <button
+          </Button>
+          <Button variant="secondary"
             onClick={() => { setEditing(false); setValue(employment.commissionPct ?? ''); }}
-            className="px-3 py-1.5 rounded-md text-sm"
-            style={{ border: '1px solid rgba(127,127,127,0.3)' }}
           >
             {t.employees.cancel}
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="flex items-center gap-3">
@@ -2120,13 +2060,11 @@ function CommissionControl({
             {current ? `${parseFloat(current)}%` : t.employees.notSet}
           </span>
           {!disabled && (
-            <button
+            <Button variant="secondary" size="sm"
               onClick={() => setEditing(true)}
-              className="px-2.5 py-1 rounded-md text-xs"
-              style={{ border: '1px solid rgba(127,127,127,0.3)' }}
             >
               {current ? t.employees.editBtn : t.employees.setBtn}
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -2163,14 +2101,12 @@ function RemoveExternalButton({
     if (ok) m.mutate();
   };
   return (
-    <button
+    <Button variant="secondary" size="sm"
       onClick={handleClick}
       disabled={m.isPending}
-      className="px-3 py-1.5 rounded-md text-xs font-medium disabled:opacity-50"
-      style={{ border: '1px solid rgba(239,68,68,0.4)', color: '#F87171' }}
     >
       {m.isPending ? t.employees.removing : t.employees.removeEmployee}
-    </button>
+    </Button>
   );
 }
 
@@ -2188,7 +2124,7 @@ function PayrollActiveToggle({
   });
   const next = !employment.payrollActive;
   return (
-    <button
+    <Button variant="plain"
       onClick={() => m.mutate(next)}
       disabled={m.isPending}
       className="px-3 py-1.5 rounded-md text-xs font-medium disabled:opacity-50"
@@ -2201,7 +2137,7 @@ function PayrollActiveToggle({
       title={employment.payrollActive ? t.employees.pauseTooltip : t.employees.resumeTooltip}
     >
       {employment.payrollActive ? `● ${t.employees.payrollActive}` : `⏸ ${t.employees.payrollPaused}`}
-    </button>
+    </Button>
   );
 }
 
@@ -2249,14 +2185,12 @@ function PaymentRow({ payment, onChange }: { payment: SalaryPayment; onChange: (
         )}
       </div>
       {payment.status === 'PENDING_CONFIRMATION' && (
-        <button
+        <Button variant="secondary" size="sm"
           onClick={() => cancelM.mutate()}
           disabled={cancelM.isPending}
-          className="px-2.5 py-1 rounded-md text-xs disabled:opacity-50"
-          style={{ border: '1px solid rgba(239,68,68,0.4)', color: '#F87171' }}
         >
           {t.employees.cancelBtn}
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -2362,9 +2296,9 @@ function RecordPaymentModal({
           <h2 className="font-semibold">
             {isCommission ? t.employees.payCommissionTitle : t.employees.recordSalaryPaymentTitle}
           </h2>
-          <button onClick={onClose} className="text-xl leading-none opacity-60 hover:opacity-100">
+          <Button variant="icon" onClick={onClose}>
             ×
-          </button>
+          </Button>
         </div>
         <p className="text-xs opacity-70 mb-4">
           {isCommission ? (
@@ -2423,21 +2357,19 @@ function RecordPaymentModal({
             </div>
             <div className="opacity-80">{overflow.message}</div>
             <div className="mt-2 flex gap-2">
-              <button
+              <Button variant="plain"
                 onClick={handleOverride}
                 disabled={m.isPending}
                 className="px-3 py-1.5 rounded-md text-xs font-medium text-white disabled:opacity-50"
                 style={{ background: '#F59E0B' }}
               >
                 {t.employees.overrideAndRecord}
-              </button>
-              <button
+              </Button>
+              <Button variant="secondary" size="sm"
                 onClick={() => setOverflow(null)}
-                className="px-3 py-1.5 rounded-md text-xs"
-                style={{ border: '1px solid rgba(127,127,127,0.3)' }}
               >
                 {t.employees.adjust}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -2449,17 +2381,15 @@ function RecordPaymentModal({
         )}
 
         <div className="flex justify-end gap-2 pt-4">
-          <button onClick={onClose} className="px-3 py-1.5 rounded-md text-sm" style={{ border: '1px solid rgba(127,127,127,0.3)' }}>
+          <Button variant="secondary" onClick={onClose}>
             {t.employees.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={handleSubmit}
             disabled={!validAmount || m.isPending}
-            className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-            style={{ background: 'var(--primary)' }}
           >
             {m.isPending ? t.employees.recording : t.employees.recordPayment.replace('+ ', '')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

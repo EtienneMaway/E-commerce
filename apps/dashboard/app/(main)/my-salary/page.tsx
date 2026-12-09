@@ -13,6 +13,7 @@ import { useLocaleStore } from '../../../store/locale.store';
 import { useT, type Translations } from '../../../lib/i18n';
 import { formatCurrency, formatDate, getErrorMessage } from '../../../lib/utils';
 import { personHandle } from '../../../lib/person';
+import { Button } from '../../../components/ui/Button';
 
 function statusLabel(t: Translations, s: SalaryPaymentStatus): string {
   switch (s) {
@@ -199,17 +200,12 @@ export default function MySalaryPage() {
 
       <div className="flex gap-1 mb-4 border-b" style={{ borderColor: 'rgba(127,127,127,0.15)' }}>
         {(['pending', 'history'] as const).map((k) => (
-          <button
+          <Button variant="pill" active={tab === k}
             key={k}
             onClick={() => setTab(k)}
-            className="px-4 py-2 text-sm font-medium transition-colors"
-            style={{
-              color: tab === k ? 'var(--primary-dark)' : 'rgba(127,127,127,0.8)',
-              borderBottom: tab === k ? '2px solid var(--primary-dark)' : '2px solid transparent',
-            }}
           >
             {k === 'pending' ? t.salary.tabPending(pending?.length ?? 0) : t.salary.tabHistory}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -313,21 +309,17 @@ function EmployeePaymentRow({
         </div>
         {isPending && (
           <div className="flex gap-2 flex-wrap">
-            <button
+            <Button variant="success"
               onClick={() => confirmM.mutate()}
               disabled={confirmM.isPending}
-              className="px-3 py-1.5 rounded-md text-sm font-medium text-white disabled:opacity-50"
-              style={{ background: '#10B981' }}
             >
               {confirmM.isPending ? t.salary.confirming : t.salary.confirmReceipt}
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary"
               onClick={() => setShowReject(true)}
-              className="px-3 py-1.5 rounded-md text-sm font-medium"
-              style={{ border: '1px solid rgba(239,68,68,0.4)', color: '#F87171' }}
             >
               {t.salary.dispute}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -379,9 +371,9 @@ function RejectModal({
       >
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">{t.salary.disputePaymentTitle}</h2>
-          <button onClick={onClose} className="text-xl leading-none opacity-60 hover:opacity-100">
+          <Button variant="icon" onClick={onClose}>
             ×
-          </button>
+          </Button>
         </div>
         <p className="text-xs opacity-70 mb-3">{t.salary.disputeDescription}</p>
         <textarea
@@ -398,21 +390,17 @@ function RejectModal({
           </div>
         )}
         <div className="flex justify-end gap-2 pt-3">
-          <button
+          <Button variant="secondary"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-md text-sm"
-            style={{ border: '1px solid rgba(127,127,127,0.3)' }}
           >
             {t.salary.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="danger"
             onClick={() => m.mutate()}
             disabled={m.isPending}
-            className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-            style={{ background: '#EF4444' }}
           >
             {m.isPending ? t.salary.submitting : t.salary.submitDispute}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

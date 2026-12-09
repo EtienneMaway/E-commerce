@@ -7,6 +7,7 @@ import { QK } from '../../../lib/query-keys';
 import { getErrorMessage } from '../../../lib/utils';
 import { useT } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/Toast';
+import { Button } from '../../../components/ui/Button';
 
 /**
  * Nobody is in charge of this branch yet. Only a FULL employee can be — a mini
@@ -135,13 +136,12 @@ export default function AppointPanel({
         </label>
 
         <div>
-          <button
-            className="btn btn-primary"
+          <Button variant="primary"
             disabled={!canWrite || !custodianId || appoint.isPending}
             onClick={() => appoint.mutate()}
           >
             {appoint.isPending ? t.custody.appointing : t.custody.appoint}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

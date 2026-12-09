@@ -5,6 +5,7 @@ import { useAuthStore } from '../../store/auth.store';
 import { usePersonaStore } from '../../store/persona.store';
 import { useShopStore } from '../../store/shop.store';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 /**
  * Sticky strip rendered just under the topbar when the user is acting on an
@@ -56,13 +57,13 @@ export function PersonaBanner() {
           </span>
         </span>
       </div>
-      <button
+      <Button variant="plain"
         onClick={back}
         className="flex-shrink-0 font-semibold underline-offset-2 hover:underline"
         style={{ color: '#C7D2FE' }}
       >
         {t.persona.bannerSwitch} →
-      </button>
+      </Button>
     </div>
   );
 }

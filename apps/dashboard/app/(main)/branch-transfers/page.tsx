@@ -24,6 +24,7 @@ import SendTransferDialog from './SendTransferDialog';
 import TransferDetail from './TransferDetail';
 import PayBranchDialog from './PayBranchDialog';
 import { PaymentStatusPill, TransferStatusPill } from './StatusPills';
+import { Button } from '../../../components/ui/Button';
 
 type Tab = 'incoming' | 'outgoing' | 'balances';
 
@@ -145,9 +146,9 @@ function BranchTransfersView() {
           <p className="page-sub">{t.branchTransfers.subtitle}</p>
         </div>
         {canWrite && (
-          <button className="btn btn-primary" onClick={() => setSending(true)}>
+          <Button variant="primary" onClick={() => setSending(true)}>
             {t.branchTransfers.send}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -189,18 +190,13 @@ function BranchTransfersView() {
               ['balances', t.branchTransfers.tabBalances],
             ] as const)
         ).map(([key, label]) => (
-          <button
+          <Button variant="pill" active={tab === key}
             key={key}
             onClick={() => setTab(key)}
-            className="px-4 py-2 text-sm rounded-lg transition-colors whitespace-nowrap"
-            style={
-              tab === key
-                ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                : { color: 'var(--muted)' }
-            }
+            className="whitespace-nowrap"
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -306,9 +302,9 @@ function BranchTransfersView() {
                           <td className="text-right tabular-nums font-semibold">{fmt(b.outstanding)}</td>
                           <td className="text-right">
                             {canWrite && weOwe && Number(b.outstanding) > 0 && (
-                              <button className="btn btn-primary text-xs" onClick={() => setPaying(b)}>
+                              <Button variant="primary" className="text-xs" onClick={() => setPaying(b)}>
                                 {t.branchTransfers.pay}
-                              </button>
+                              </Button>
                             )}
                           </td>
                         </tr>
@@ -362,8 +358,8 @@ function BranchTransfersView() {
                           <td className="text-right whitespace-nowrap">
                             {toConfirm && (
                               <div className="flex gap-1 justify-end">
-                                <button
-                                  className="btn btn-ghost text-xs"
+                                <Button variant="ghost"
+                                  className="text-xs"
                                   disabled={rejectPay.isPending || confirmPay.isPending}
                                   onClick={async () => {
                                     const ok = await confirm({
@@ -376,9 +372,9 @@ function BranchTransfersView() {
                                   }}
                                 >
                                   {t.branchTransfers.rejectPayment}
-                                </button>
-                                <button
-                                  className="btn btn-primary text-xs"
+                                </Button>
+                                <Button variant="primary"
+                                  className="text-xs"
                                   disabled={rejectPay.isPending || confirmPay.isPending}
                                   onClick={async () => {
                                     const ok = await confirm({
@@ -390,7 +386,7 @@ function BranchTransfersView() {
                                   }}
                                 >
                                   {t.branchTransfers.confirmPayment}
-                                </button>
+                                </Button>
                               </div>
                             )}
                           </td>

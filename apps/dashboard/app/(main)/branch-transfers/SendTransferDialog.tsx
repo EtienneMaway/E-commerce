@@ -2,7 +2,10 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { branchTransfersApi, custodyApi, inventoryApi } from '../../../lib/api';
+import { branchTransfersApi, currencyApi, custodyApi, inventoryApi } from '../../../lib/api';
+import { useFormatCurrency } from '../../../lib/currency';
+import { useCurrencyStore } from '../../../store/currency.store';
+import GivenPriceField, { NO_GIVEN_EDIT, editedPieceUsd, type GivenPriceEdit } from './GivenPriceField';
 import { QK } from '../../../lib/query-keys';
 import { getErrorMessage } from '../../../lib/utils';
 import { useToast } from '../../../components/ui/Toast';
@@ -21,6 +24,7 @@ import {
   type PickProduct,
   type PickState,
 } from '../../../lib/transfer-pick';
+import { Button } from '../../../components/ui/Button';
 
 interface Props {
   /** True for the owner (sends off the unassigned shelf); false for the custodian (their volume). */
@@ -46,6 +50,37 @@ function issueText(t: T, issue: PickIssue): string {
   }
 }
 
+/** Just the cost fields of /inventory/products the given-price default needs. */
+interface CostProduct {
+  productName: string;
+  latestUnitCost?: string;
+  restockBase?: { unitCost: string } | null;
+  variants?: { unitCost?: string; available: number }[];
+}
+
+/**
+ * Buying price per piece a first send would default to (the server works out
+ * the exact weighted figure from the lots it draws). Sized products: average
+ * over sizes weighted by stock.
+ */
+function costEstimateOf(p: CostProduct | undefined): number | null {
+  if (!p) return null;
+  if (p.variants?.length) {
+    let qty = 0;
+    let cost = 0;
+    for (const v of p.variants) {
+      const c = parseFloat(v.unitCost ?? '');
+      if (!Number.isFinite(c) || v.available <= 0) continue;
+      qty += v.available;
+      cost += c * v.available;
+    }
+    return qty > 0 ? cost / qty : null;
+  }
+  const c = parseFloat(p.restockBase?.unitCost ?? p.latestUnitCost ?? '');
+  return Number.isFinite(c) && c > 0 ? c : null;
+}
+
+
 /** Digits only — quantity fields never take signs or decimals. */
 const digits = (v: string): string => v.replace(/[^0-9]/g, '');
 
@@ -61,6 +96,35 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
   const [error, setError] = useState('');
   /** Empty-quantity errors only show once they tried to send; over-stock errors show at once. */
   const [tried, setTried] = useState(false);
+  /** Per product: the owner's "change price" toggle and typed new given price. */
+  const [priceEdits, setPriceEdits] = useState<Record<string, GivenPriceEdit>>({});
+  const formatCurrency = useFormatCurrency();
+  const isFC = useCurrencyStore((st) => st.displayCurrency) === 'FC';
+
+  const { data: rateData } = useQuery({
+    queryKey: QK.exchangeRate,
+    queryFn: currencyApi.getRate,
+    staleTime: 5 * 60_000,
+  });
+  // Branch-to-branch money converts at the System Rate (nothing is exchanged).
+  const systemRate = parseFloat(rateData?.usdToFcRate ?? '') || 0;
+  const entryFC = isFC && systemRate > 0;
+  const toUsd = (typed: string): number => {
+    const n = parseFloat(typed) || 0;
+    return entryFC ? n / systemRate : n;
+  };
+  // FC keeps 2 decimals so a per-piece FC price isn't rounded to a whole franc.
+  const toEntry = (usd: number): string => String(Number((entryFC ? usd * systemRate : usd).toFixed(entryFC ? 2 : 4)));
+
+  const { data: givenPrices } = useQuery({
+    queryKey: QK.branchGivenPrices(toShopId),
+    queryFn: () => branchTransfersApi.givenPrices(toShopId),
+    enabled: !!toShopId,
+  });
+  const rememberedOf = useMemo(
+    () => new Map((givenPrices ?? []).map((g) => [g.productName, g.unitPrice])),
+    [givenPrices],
+  );
 
   const { data: destinations } = useQuery({
     queryKey: QK.branchDestinations,
@@ -85,6 +149,17 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
     [isOwner, mine, products],
   );
   const byKey = useMemo(() => new Map(catalog.map((p) => [p.key, p])), [catalog]);
+  const costOf = useMemo(
+    () => new Map(((products ?? []) as CostProduct[]).map((p) => [p.productName, costEstimateOf(p)])),
+    [products],
+  );
+  /** USD per piece this product will be given at: typed, else remembered, else cost estimate. */
+  const priceOf = (name: string): number | null => {
+    const e = priceEdits[name];
+    if (e?.on) return editedPieceUsd(e, costOf.get(name) ?? null, toUsd);
+    const r = rememberedOf.get(name);
+    return r != null ? parseFloat(r) : (costOf.get(name) ?? null);
+  };
 
   // Products that left the stock list (sold meanwhile) drop out of the selection.
   const rows = picks
@@ -92,6 +167,9 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
     .filter((r): r is typeof r & { product: PickProduct } => !!r.product)
     .map((r) => ({ ...r, resolved: resolvePick(r.product, r.state) }));
   const totalUnits = rows.reduce((n, r) => n + r.resolved.units, 0);
+  const totalOwed = rows.every((r) => priceOf(r.product.productName) != null)
+    ? rows.reduce((n, r) => n + (priceOf(r.product.productName) ?? 0) * r.resolved.units, 0)
+    : null;
   const toName = destinations?.find((d) => d.shopId === toShopId)?.name ?? '';
   const picked = new Set(picks.map((p) => p.key));
 
@@ -119,7 +197,14 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
     mutationFn: () =>
       branchTransfersApi.send({
         toShopId,
-        items: rows.flatMap((r) => r.resolved.items),
+        items: rows.flatMap((r) => {
+          const e = priceEdits[r.product.productName];
+          // Untoggled → no price sent: the server gives at the remembered price
+          // (or the buying price the first time) and remembers it again.
+          const typed = e?.on ? editedPieceUsd(e, costOf.get(r.product.productName) ?? null, toUsd) : null;
+          const givenPrice = typed != null && typed > 0 ? typed.toFixed(4) : undefined;
+          return r.resolved.items.map((it) => (givenPrice ? { ...it, givenPrice } : it));
+        }),
         ...(note.trim() ? { note: note.trim() } : {}),
       }),
     onSuccess: () => {
@@ -127,6 +212,7 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
       qc.invalidateQueries({ queryKey: QK.inventoryProducts });
       qc.invalidateQueries({ queryKey: QK.custodyMine });
       qc.invalidateQueries({ queryKey: ['inventory'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
       toast({ variant: 'success', title: t.branchTransfers.toastSentTitle, description: t.branchTransfers.toastSentBody(toName) });
       onClose();
     },
@@ -138,6 +224,14 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
     if (!toShopId) return setError(t.branchTransfers.errDestination);
     if (rows.length === 0) return setError(t.branchTransfers.errLines);
     if (rows.some((r) => r.resolved.issue)) return setError(t.branchTransfers.errFix);
+    if (rows.some((r) => {
+      const e = priceEdits[r.product.productName];
+      if (!e?.on) return false;
+      const v = editedPieceUsd(e, costOf.get(r.product.productName) ?? null, toUsd);
+      return v == null || v <= 0;
+    })) {
+      return setError(t.branchTransfers.errGivenPrice);
+    }
     setError('');
     send.mutate();
   };
@@ -177,6 +271,8 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
                 value={toShopId}
                 onChange={(e) => {
                   setToShopId(e.target.value);
+                  // Prices are per destination — start over from that branch's defaults.
+                  setPriceEdits({});
                   if (error) setError('');
                 }}
               >
@@ -195,11 +291,11 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
             <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
               {t.branchTransfers.pickProducts}
             </label>
-            <button
+            <Button variant="plain"
               type="button"
               className="input w-full text-left flex items-center justify-between gap-2"
-              onClick={() => setPickerOpen(true)}
               style={picks.length ? { borderColor: 'var(--primary)' } : undefined}
+              onClick={() => setPickerOpen(true)}
             >
               <span style={{ color: picks.length ? 'var(--foreground)' : 'var(--muted)' }}>
                 {picks.length ? t.branchTransfers.changeSelection(picks.length) : t.branchTransfers.chooseProducts}
@@ -207,7 +303,7 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
               <span aria-hidden style={{ color: 'var(--muted)' }}>
                 ▸
               </span>
-            </button>
+            </Button>
             {tried && picks.length === 0 && (
               <p className="text-[11px] mt-1 font-semibold" style={{ color: 'var(--danger)' }}>
                 {t.branchTransfers.errLines}
@@ -235,32 +331,26 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
                         </p>
                         <ProductHint t={t} p={p} />
                       </div>
-                      <button
+                      <Button variant="ghost"
                         type="button"
-                        className="btn btn-ghost text-xs"
+                        className="text-xs"
                         onClick={() => toggle(key)}
                         aria-label={t.branchTransfers.removeLine}
                       >
                         ✕
-                      </button>
+                      </Button>
                     </div>
 
                     {p.kind === 'group' && (
-                      <div className="inline-flex rounded-lg p-0.5 mt-3" style={{ background: 'var(--surface)' }}>
+                      <div className="inline-flex gap-1.5 mt-3">
                         {(['whole', 'split'] as const).map((m) => (
-                          <button
+                          <Button variant="pill"
                             key={m}
-                            type="button"
+                            active={s.mode === m}
                             onClick={() => patch(key, { mode: m })}
-                            className="px-3 py-1 text-xs font-semibold rounded-md"
-                            style={
-                              s.mode === m
-                                ? { background: 'var(--card)', color: 'var(--foreground)', boxShadow: 'var(--shadow-xs)' }
-                                : { color: 'var(--muted)' }
-                            }
                           >
                             {m === 'whole' ? t.branchTransfers.modeWhole : t.branchTransfers.modeSplit}
-                          </button>
+                          </Button>
                         ))}
                       </div>
                     )}
@@ -346,12 +436,30 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
                         {issueText(t, issue)}
                       </p>
                     )}
+
+                    <GivenPriceField
+                      remembered={rememberedOf.get(p.productName) ?? null}
+                      costEstimate={costOf.get(p.productName) ?? null}
+                      piecesPerCarton={p.kind === 'simple' ? p.piecesPerCarton : 0}
+                      units={issue ? 0 : resolved.units}
+                      canChange={isOwner}
+                      branchName={toShopId ? toName : ''}
+                      edit={priceEdits[p.productName] ?? NO_GIVEN_EDIT}
+                      onEdit={(next) => setPriceEdits((m) => ({ ...m, [p.productName]: next }))}
+                      fmt={(usd) => formatCurrency(usd)}
+                      isFC={entryFC}
+                      toUsd={toUsd}
+                      toEntry={toEntry}
+                    />
                   </div>
                 );
               })}
               {totalUnits > 0 && (
                 <p className="text-xs text-right" style={{ color: 'var(--muted)' }}>
                   {t.branchTransfers.totalUnits(totalUnits)}
+                  {toShopId && totalOwed != null && (
+                    <> · {t.branchTransfers.givenTotalOwes(toName, formatCurrency(totalOwed))}</>
+                  )}
                 </p>
               )}
             </div>
@@ -377,12 +485,12 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
           )}
 
           <div className="flex gap-2 pt-1">
-            <button onClick={onClose} className="btn btn-secondary flex-1">
+            <Button variant="secondary" onClick={onClose} className="flex-1">
               {t.common.cancel}
-            </button>
-            <button onClick={submit} disabled={send.isPending} className="btn btn-primary flex-1">
+            </Button>
+            <Button variant="primary" onClick={submit} disabled={send.isPending} className="flex-1">
               {send.isPending ? t.branchTransfers.sending : t.branchTransfers.sendSubmit}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

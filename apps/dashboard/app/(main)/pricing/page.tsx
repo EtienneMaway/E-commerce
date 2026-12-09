@@ -9,6 +9,7 @@ import { useFormatCurrency } from '../../../lib/currency';
 import { usePageAccess } from '../../../hooks/use-page-access';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { useT } from '../../../lib/i18n';
+import { Button } from '../../../components/ui/Button';
 
 export default function PricingPage() {
   const qc = useQueryClient();
@@ -78,14 +79,12 @@ export default function PricingPage() {
             placeholder="30.00"
           />
         </div>
-        <button
+        <Button variant="primary"
           type="submit"
           disabled={!productName || !unitPrice || upsert.isPending}
-          className="px-4 py-2 rounded-md text-sm text-white font-medium disabled:opacity-50"
-          style={{ background: 'var(--primary)' }}
         >
           {upsert.isPending ? 'Saving…' : 'Save'}
-        </button>
+        </Button>
       </form>
 
       {!!upsert.error && (
@@ -166,32 +165,26 @@ function PricingRow({
       <td className="px-4 py-2 text-right">
         {editing ? (
           <div className="flex gap-1 justify-end">
-            <button
+            <Button variant="primary" size="sm"
               onClick={() => update.mutate()}
               disabled={update.isPending}
-              className="px-2 py-1 rounded-md text-xs text-white disabled:opacity-50"
-              style={{ background: 'var(--primary)' }}
             >
               Save
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary" size="sm"
               onClick={() => { setEditing(false); setDraft(row.unitPrice); }}
-              className="px-2 py-1 rounded-md text-xs"
-              style={{ border: '1px solid rgba(127,127,127,0.3)' }}
             >
               Cancel
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="flex gap-1 justify-end">
-            <button
+            <Button variant="secondary" size="sm"
               onClick={() => setEditing(true)}
-              className="px-2 py-1 rounded-md text-xs"
-              style={{ border: '1px solid rgba(127,127,127,0.3)' }}
             >
               Edit
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary" size="sm"
               onClick={async () => {
                 const ok = await confirm({
                   title: t.confirm.deleteStandardPriceTitle,
@@ -202,11 +195,9 @@ function PricingRow({
                 if (ok) del.mutate();
               }}
               disabled={del.isPending}
-              className="px-2 py-1 rounded-md text-xs disabled:opacity-50"
-              style={{ border: '1px solid rgba(239,68,68,0.4)', color: '#EF4444' }}
             >
               Delete
-            </button>
+            </Button>
           </div>
         )}
       </td>

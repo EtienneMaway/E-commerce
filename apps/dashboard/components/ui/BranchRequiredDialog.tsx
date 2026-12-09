@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { setBranchChooser } from '../../lib/api';
 import { useShopStore, type ShopSummary } from '../../store/shop.store';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 /**
  * The branch picker that a refused write opens.
@@ -167,7 +168,7 @@ export function BranchRequiredDialog() {
 
           <div className="mt-5 flex flex-col gap-2">
             {active.map((s) => (
-              <button
+              <Button variant="plain"
                 key={s.id}
                 onClick={() => finish(s.id)}
                 className="w-full text-left px-3 py-2.5 rounded-xl text-sm transition-colors"
@@ -188,7 +189,7 @@ export function BranchRequiredDialog() {
                     {s.address}
                   </span>
                 )}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -197,17 +198,11 @@ export function BranchRequiredDialog() {
           className="px-6 py-3 flex justify-end"
           style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)' }}
         >
-          <button
+          <Button variant="secondary"
             onClick={() => finish(null)}
-            className="px-4 py-2 rounded-lg text-sm font-medium"
-            style={{
-              background: 'var(--card)',
-              border: '1px solid var(--border)',
-              color: 'var(--foreground)',
-            }}
           >
             {t.common.cancel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

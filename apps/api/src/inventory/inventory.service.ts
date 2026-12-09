@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, ILike, In, Repository } from 'typeorm';
+import { DataSource, ILike, In, IsNull, Repository } from 'typeorm';
 import Decimal from 'decimal.js';
 import {
   DebtorCredit,
@@ -89,6 +89,60 @@ export interface ProductSummary {
    * the owner where the goods actually are. Absent for a single-branch read.
    */
   shopBreakdown?: ShopStock[];
+  /**
+   * Simple products only — the prices a restock with no price change applies
+   * (see `restockBaseOf`). Null when the product has none of my own stock
+   * (e.g. only consigned-in goods), which means it can't be restocked here.
+   */
+  restockBase?: RestockBase | null;
+}
+
+/** The prices and pricing percentages a restock reuses when not changing them. */
+export interface RestockBase {
+  unitCost: string;
+  sellingPrice: string;
+  cartonPrice: string | null;
+  piecesPerCarton: number | null;
+  markupPercent: string | null;
+  taxPercent: string | null;
+  transportPercent: string | null;
+}
+
+/**
+ * Pick the lot whose prices a restock reuses: my own simple stock only
+ * (PERSONAL / SUPPLIER), preferring the PERSONAL lot I bought myself (not one
+ * received from another branch), else the newest own lot. `entries` must be
+ * newest first. Pure — shared by the product list and the restock endpoint so
+ * the prices the form shows are exactly the prices the server applies.
+ */
+export function restockBaseOf(entries: readonly InventoryEntry[]): RestockBase | null {
+  const own = entries.filter(
+    (e) =>
+      e.variantId == null &&
+      (e.source === InventorySource.PERSONAL ||
+        e.source === InventorySource.SUPPLIER),
+  );
+  const base =
+    own.find(
+      (e) => e.source === InventorySource.PERSONAL && e.branchTransferId == null,
+    ) ?? own[0];
+  if (!base) return null;
+  return {
+    unitCost: base.unitCost,
+    sellingPrice: base.sellingPrice,
+    cartonPrice: base.cartonPrice,
+    piecesPerCarton: base.piecesPerCarton,
+    markupPercent: base.markupPercent ?? null,
+    taxPercent: base.taxPercent ?? null,
+    transportPercent: base.transportPercent ?? null,
+  };
+}
+
+/** Percent DTO value (number) → stored decimal string, or null when absent. */
+function percentOrNull(value: number | undefined): string | null {
+  return value === undefined || value === null
+    ? null
+    : new Decimal(value).toFixed(4);
 }
 
 export interface ShopStock {
@@ -98,6 +152,7 @@ export interface ShopStock {
 
 import { AddPersonalDto } from './dto/add-personal.dto';
 import { AddPersonalBulkDto } from './dto/add-personal-bulk.dto';
+import { RestockDto, RestockItemDto } from './dto/restock.dto';
 import { ReceiveFromSupplierDto } from './dto/receive-from-supplier.dto';
 import { ConsignToDebtorDto } from './dto/consign-to-debtor.dto';
 import { InventoryFilterDto } from './dto/inventory-filter.dto';
@@ -227,6 +282,7 @@ export class InventoryService {
           sellable.find((e) => e.usdToFcRateSnapshot != null)
             ?.usdToFcRateSnapshot ?? null,
         kind: 'simple',
+        restockBase: restockBaseOf(productEntries),
       });
     }
 
@@ -419,6 +475,108 @@ export class InventoryService {
   }
 
   /**
+   * Restock existing simple products — the "Restock" side of Register products.
+   *
+   * Without `priceChange` the server reads the prices itself (`restockBaseOf`),
+   * so a restock can never drift the price by sending a wrong figure. With it
+   * (owner only, like any edit of your own prices):
+   *  - the new buying AND selling price go on the restocked PERSONAL lot, which
+   *    is the lot holding my own previously-bought stock too;
+   *  - the new SELLING price also goes on every other own lot of the product
+   *    (supplier stock, stock received from another branch). Their buying price
+   *    stays what was actually paid, so their profit isn't misstated.
+   * Already-sold units keep the prices snapshotted onto their sales.
+   * All items commit in one transaction or none do.
+   */
+  async restock(ctx: ActorContext, dto: RestockDto): Promise<InventoryEntry[]> {
+    if (ctx.tier !== 'OWNER' && dto.items.some((i) => i.priceChange)) {
+      throw new ForbiddenException(
+        'Only the owner can change the buying or selling price of stock',
+      );
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const results: InventoryEntry[] = [];
+      for (const item of dto.items) {
+        results.push(await this.restockInTx(manager, ctx, item));
+      }
+      return results;
+    });
+  }
+
+  private async restockInTx(
+    manager: EntityManager,
+    ctx: ActorContext,
+    item: RestockItemDto,
+  ): Promise<InventoryEntry> {
+    const name = item.productName.trim().toLowerCase();
+    await this.assertNotSizedName(manager, ctx, name);
+
+    const ownLots = await manager.find(InventoryEntry, {
+      where: {
+        ...holderScope(ctx),
+        productName: ILike(name),
+        variantId: IsNull(),
+        source: In([InventorySource.PERSONAL, InventorySource.SUPPLIER]),
+      },
+      order: { createdAt: 'DESC' },
+    });
+    const base = restockBaseOf(ownLots);
+    if (!base) {
+      throw new NotFoundException(
+        `"${name}" is not in your stock yet. Register it as a new product instead.`,
+      );
+    }
+
+    const change = item.priceChange;
+    if (!change) {
+      return this.addPersonalInTx(manager, ctx, {
+        productName: name,
+        quantity: item.quantity,
+        unitCost: base.unitCost,
+        sellingPrice: base.sellingPrice,
+        cartonPrice: base.cartonPrice ?? undefined,
+        piecesPerCarton: base.piecesPerCarton ?? undefined,
+        markupPercent: base.markupPercent != null ? Number(base.markupPercent) : undefined,
+        taxPercent: base.taxPercent != null ? Number(base.taxPercent) : undefined,
+        transportPercent:
+          base.transportPercent != null ? Number(base.transportPercent) : undefined,
+        category: ownLots.find((l) => l.category != null)?.category ?? undefined,
+      });
+    }
+
+    const unitCost = new Decimal(change.unitCost).toFixed(4);
+    const sellingPrice = new Decimal(change.sellingPrice).toFixed(4);
+    const cartonPrice =
+      change.cartonPrice !== undefined
+        ? new Decimal(change.cartonPrice).toFixed(4)
+        : base.piecesPerCarton
+          ? new Decimal(unitCost).times(base.piecesPerCarton).toFixed(4)
+          : undefined;
+
+    const saved = await this.addPersonalInTx(manager, ctx, {
+      productName: name,
+      quantity: item.quantity,
+      unitCost,
+      sellingPrice,
+      cartonPrice,
+      piecesPerCarton: base.piecesPerCarton ?? undefined,
+      category: ownLots.find((l) => l.category != null)?.category ?? undefined,
+    });
+    // New prices → the new breakdown; percentages not sent are cleared rather
+    // than left describing the old price.
+    saved.markupPercent = percentOrNull(change.markupPercent);
+    saved.taxPercent = percentOrNull(change.taxPercent);
+    saved.transportPercent = percentOrNull(change.transportPercent);
+    await manager.save(InventoryEntry, saved);
+
+    const otherIds = ownLots.map((l) => l.id).filter((id) => id !== saved.id);
+    if (otherIds.length > 0) {
+      await manager.update(InventoryEntry, { id: In(otherIds) }, { sellingPrice });
+    }
+    return saved;
+  }
+
+  /**
    * Reject creating simple (flat-price) stock under a name already used by a
    * sized/composite product — those are restocked through the sized-product
    * form, not this one. Keeps the two product shapes from colliding on a name.
@@ -446,13 +604,19 @@ export class InventoryService {
     const normalizedName = dto.productName.trim().toLowerCase();
     await this.assertNotSizedName(manager, ctx, normalizedName);
 
-    const existing = await manager.findOne(InventoryEntry, {
-      where: {
-        ...holderScope(ctx),
-        source: InventorySource.PERSONAL,
-        productName: ILike(normalizedName),
-      },
-    });
+    // Top up the lot I bought myself. Only fall back to a PERSONAL lot received
+    // from another branch when I have none — otherwise a purchase would rewrite
+    // the transferred lot's carried buying price.
+    const personalWhere = {
+      ...holderScope(ctx),
+      source: InventorySource.PERSONAL,
+      productName: ILike(normalizedName),
+    };
+    const existing =
+      (await manager.findOne(InventoryEntry, {
+        where: { ...personalWhere, branchTransferId: IsNull() },
+      })) ??
+      (await manager.findOne(InventoryEntry, { where: personalWhere }));
 
     let saved: InventoryEntry;
     let qtyBefore: number;
@@ -466,6 +630,15 @@ export class InventoryService {
       if (dto.cartonPrice !== undefined) existing.cartonPrice = dto.cartonPrice;
       if (dto.piecesPerCarton !== undefined)
         existing.piecesPerCarton = dto.piecesPerCarton;
+      // Percentages travel with the prices they produced: a priced add that
+      // sends them replaces them; one that doesn't (mobile typed prices) leaves
+      // the stored breakdown alone.
+      if (dto.markupPercent !== undefined)
+        existing.markupPercent = percentOrNull(dto.markupPercent);
+      if (dto.taxPercent !== undefined)
+        existing.taxPercent = percentOrNull(dto.taxPercent);
+      if (dto.transportPercent !== undefined)
+        existing.transportPercent = percentOrNull(dto.transportPercent);
       saved = await manager.save(InventoryEntry, existing);
     } else {
       qtyBefore = 0;
@@ -481,6 +654,9 @@ export class InventoryService {
         quantityRemaining: dto.quantity,
         cartonPrice: dto.cartonPrice ?? null,
         piecesPerCarton: dto.piecesPerCarton ?? null,
+        markupPercent: percentOrNull(dto.markupPercent),
+        taxPercent: percentOrNull(dto.taxPercent),
+        transportPercent: percentOrNull(dto.transportPercent),
       });
       saved = await manager.save(InventoryEntry, entry);
     }

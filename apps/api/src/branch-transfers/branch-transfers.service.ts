@@ -11,6 +11,7 @@ import { Brackets, DataSource, EntityManager, In, IsNull, MoreThan, Repository }
 import { pageWindow, toPaginated, type Paginated } from '../common/pagination';
 import {
   BranchBalance,
+  BranchGivenPrice,
   BranchPayment,
   BranchPaymentCurrency,
   BranchPaymentStatus,
@@ -98,6 +99,78 @@ export class BranchTransfersService {
       .map((s) => ({ shopId: s.id, name: s.name, isDefault: s.isDefault }));
   }
 
+  // ─── Given prices ──────────────────────────────────────────────────────────
+
+  /**
+   * The last price each product was given to `toShopId` at, from this branch.
+   * The send form pre-fills these; a product missing here has never been sent
+   * to that branch, and its first send defaults to the buying price.
+   */
+  async givenPrices(ctx: ActorContext, toShopId: string): Promise<BranchGivenPrice[]> {
+    const fromShopId = requireShop(ctx);
+    await this.requireBranchActor(ctx, fromShopId);
+    return this.dataSource.getRepository(BranchGivenPrice).find({
+      where: { orgId: ctx.orgId, fromShopId, toShopId },
+      order: { productName: 'ASC' },
+    });
+  }
+
+  /**
+   * Profit share of each unit of cash a debtor branch pays its creditor branch:
+   * Σ (given price − cost) / Σ given price over every RECEIVED transfer between
+   * them, keyed `creditor:debtor`. The same idea as a debtor's margin rate —
+   * paying half the debt brings half its profit. Lines from before given prices
+   * existed count at cost (margin 0). Clamped to [0, 1].
+   */
+  async marginRates(orgId: string): Promise<Map<string, Decimal>> {
+    const rows = await this.dataSource
+      .getRepository(BranchTransferItem)
+      .createQueryBuilder('i')
+      .innerJoin(BranchTransfer, 't', 't.id = i.transfer_id')
+      .select('t.from_shop_id', 'creditor')
+      .addSelect('t.to_shop_id', 'debtor')
+      .addSelect('COALESCE(SUM(COALESCE(i.given_price, i.unit_cost) * i.quantity), 0)', 'value')
+      .addSelect('COALESCE(SUM((COALESCE(i.given_price, i.unit_cost) - i.unit_cost) * i.quantity), 0)', 'margin')
+      .where('t.org_id = :orgId', { orgId })
+      .andWhere('t.status = :status', { status: BranchTransferStatus.RECEIVED })
+      .groupBy('t.from_shop_id')
+      .addGroupBy('t.to_shop_id')
+      .getRawMany<{ creditor: string; debtor: string; value: string; margin: string }>();
+    const rates = new Map<string, Decimal>();
+    for (const r of rows) {
+      const value = new Decimal(r.value);
+      if (value.lte(0)) continue;
+      rates.set(`${r.creditor}:${r.debtor}`, Decimal.min(Decimal.max(new Decimal(r.margin).div(value), 0), 1));
+    }
+    return rates;
+  }
+
+  /**
+   * Profit each confirmed branch payment brought the branch it was paid to
+   * (amount × that pair's margin rate), stamped when the cash moved. `shopId`
+   * null = every branch of the business (the "All branches" view, where the
+   * cash itself nets out but the giving branch's profit is still real).
+   */
+  async timedPaymentProfits(
+    orgId: string,
+    shopId: string | null,
+  ): Promise<{ at: Date; profitUsd: Decimal }[]> {
+    const [rates, rows] = await Promise.all([
+      this.marginRates(orgId),
+      this.paymentRepo.find({
+        where: { orgId, status: BranchPaymentStatus.CONFIRMED, ...(shopId ? { toShopId: shopId } : {}) },
+        select: { id: true, amountUsd: true, answeredAt: true, createdAt: true, fromShopId: true, toShopId: true },
+      }),
+    ]);
+    return rows
+      .map((p) => ({
+        at: p.answeredAt ?? p.createdAt,
+        profitUsd: new Decimal(p.amountUsd).mul(rates.get(`${p.toShopId}:${p.fromShopId}`) ?? 0),
+      }))
+      .filter((p) => p.profitUsd.gt(0))
+      .sort((a, b) => a.at.getTime() - b.at.getTime());
+  }
+
   // ─── Send ──────────────────────────────────────────────────────────────────
 
   async send(ctx: ActorContext, dto: CreateBranchTransferDto): Promise<BranchTransfer> {
@@ -122,6 +195,27 @@ export class BranchTransfersService {
       seen.add(key);
     }
 
+    // Given price: one per product. A sized product sent size by size carries
+    // the same price on each of its lines. Only the owner may set a new one —
+    // a custodian gives at the remembered price, like an employee restocking.
+    const typedPrice = new Map<string, string>();
+    for (const item of dto.items) {
+      if (item.givenPrice === undefined) continue;
+      if (!actor.isOwner) {
+        throw new ForbiddenException('Only the owner can change the price a branch is given goods at');
+      }
+      if (new Decimal(item.givenPrice).lte(0)) {
+        throw new BadRequestException('The given price must be more than zero');
+      }
+      const name = item.productName.trim().toLowerCase();
+      const price = new Decimal(item.givenPrice).toFixed(4);
+      const prev = typedPrice.get(name);
+      if (prev !== undefined && prev !== price) {
+        throw new BadRequestException(`"${name}" has two different given prices — use one per product`);
+      }
+      typedPrice.set(name, price);
+    }
+
     const saved = await this.dataSource.transaction(async (manager) => {
       const transfer = manager.create(BranchTransfer, {
         orgId: ctx.orgId,
@@ -134,7 +228,8 @@ export class BranchTransfersService {
         sentAt: new Date(),
         items: [],
       });
-      let total = new Decimal(0);
+      // Per product: pieces and cost sent, for the first-time default price.
+      const costOf = new Map<string, { qty: number; cost: Decimal; typed: string | undefined }>();
 
       for (const line of dto.items) {
         const productName = line.productName.trim().toLowerCase();
@@ -190,9 +285,39 @@ export class BranchTransfersService {
             draws,
           }),
         );
-        total = total.plus(lineValue);
+        const name = lots[0].productName;
+        const acc = costOf.get(name) ?? { qty: 0, cost: new Decimal(0), typed: undefined };
+        acc.qty += line.quantity;
+        acc.cost = acc.cost.plus(lineValue);
+        acc.typed = acc.typed ?? typedPrice.get(line.productName.trim().toLowerCase());
+        costOf.set(name, acc);
       }
 
+      // Resolve each product's given price: the one typed now, else the last one
+      // used for this branch, else (first time) the buying price — which is what
+      // every transfer was valued at before given prices existed. Whichever it
+      // is becomes the default for the next send to this branch.
+      const priceOf = new Map<string, string>();
+      for (const [name, acc] of costOf) {
+        const remembered = await manager.findOne(BranchGivenPrice, {
+          where: { orgId: ctx.orgId, fromShopId, toShopId: toShop.id, productName: name },
+        });
+        const price = acc.typed ?? remembered?.unitPrice ?? acc.cost.div(acc.qty).toFixed(4);
+        priceOf.set(name, new Decimal(price).toFixed(4));
+        await manager
+          .createQueryBuilder()
+          .insert()
+          .into(BranchGivenPrice)
+          .values({ orgId: ctx.orgId, fromShopId, toShopId: toShop.id, productName: name, unitPrice: price })
+          .orUpdate(['unit_price', 'updated_at'], ['org_id', 'from_shop_id', 'to_shop_id', 'product_name'])
+          .execute();
+      }
+
+      let total = new Decimal(0);
+      for (const item of transfer.items) {
+        item.givenPrice = priceOf.get(item.productName)!;
+        total = total.plus(new Decimal(item.givenPrice).mul(item.quantity));
+      }
       transfer.totalValue = total.toFixed(4);
       return manager.save(BranchTransfer, transfer);
     });
@@ -230,12 +355,17 @@ export class BranchTransfersService {
             manager.create(InventoryEntry, {
               source: draw.source,
               productName: item.productName,
-              unitCost: draw.unitCost,
+              // B's cost is what it owes A for the piece (the given price);
+              // older transfers without one carried A's cost.
+              unitCost: item.givenPrice ?? draw.unitCost,
               sellingPrice: landing.sellingPrice ?? source.sellingPrice,
               category: source.category,
               quantityOriginal: draw.quantity,
               quantityRemaining: draw.quantity,
-              cartonPrice: source.cartonPrice,
+              cartonPrice:
+                item.givenPrice != null && source.piecesPerCarton
+                  ? new Decimal(item.givenPrice).mul(source.piecesPerCarton).toFixed(4)
+                  : source.cartonPrice,
               piecesPerCarton: source.piecesPerCarton,
               usdToFcRateSnapshot: source.usdToFcRateSnapshot,
               // Same business, same owner: the goods never change hands.
@@ -564,25 +694,36 @@ export class BranchTransfersService {
    * moment the cash actually moved (confirmation, or creation for the owner's
    * immediately-confirmed payments). The dashboard's profit-in-till treats an
    * outgoing payment as a take-out, like a withdrawal, and an incoming one as
-   * cash carrying no profit (goods move between branches at cost).
+   * cash carrying `profitUsd`: its share of the margin between the given price
+   * and the buying price (0 for goods given at cost).
    */
   async timedCashFlows(
     orgId: string,
     shopId: string,
-  ): Promise<{ at: Date; amountUsd: Decimal; direction: 'in' | 'out' }[]> {
-    const rows = await this.paymentRepo.find({
-      where: [
-        { orgId, fromShopId: shopId, status: BranchPaymentStatus.CONFIRMED },
-        { orgId, toShopId: shopId, status: BranchPaymentStatus.CONFIRMED },
-      ],
-      select: { id: true, amountUsd: true, answeredAt: true, createdAt: true, fromShopId: true },
-    });
+  ): Promise<{ at: Date; amountUsd: Decimal; direction: 'in' | 'out'; profitUsd: Decimal }[]> {
+    const [rates, rows] = await Promise.all([
+      this.marginRates(orgId),
+      this.paymentRepo.find({
+        where: [
+          { orgId, fromShopId: shopId, status: BranchPaymentStatus.CONFIRMED },
+          { orgId, toShopId: shopId, status: BranchPaymentStatus.CONFIRMED },
+        ],
+        select: { id: true, amountUsd: true, answeredAt: true, createdAt: true, fromShopId: true, toShopId: true },
+      }),
+    ]);
     return rows
-      .map((p) => ({
-        at: p.answeredAt ?? p.createdAt,
-        amountUsd: new Decimal(p.amountUsd),
-        direction: p.fromShopId === shopId ? ('out' as const) : ('in' as const),
-      }))
+      .map((p) => {
+        const amountUsd = new Decimal(p.amountUsd);
+        const out = p.fromShopId === shopId;
+        return {
+          at: p.answeredAt ?? p.createdAt,
+          amountUsd,
+          direction: out ? ('out' as const) : ('in' as const),
+          profitUsd: out
+            ? new Decimal(0)
+            : amountUsd.mul(rates.get(`${p.toShopId}:${p.fromShopId}`) ?? 0),
+        };
+      })
       .sort((a, b) => a.at.getTime() - b.at.getTime());
   }
 

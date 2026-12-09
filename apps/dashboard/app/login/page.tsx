@@ -8,6 +8,7 @@ import { getErrorMessage } from '../../lib/utils';
 import { useAuthStore } from '../../store/auth.store';
 import { useT } from '../../lib/i18n';
 import { KmbLogo } from '../../components/ui/KmbLogo';
+import { Button } from '../../components/ui/Button';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -114,7 +115,7 @@ export default function LoginPage() {
                   required
                   className="input pr-10"
                 />
-                <button
+                <Button variant="plain"
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded"
@@ -134,7 +135,7 @@ export default function LoginPage() {
                       <circle cx="12" cy="12" r="3"/>
                     </svg>
                   )}
-                </button>
+                </Button>
               </div>
             </div>
 
@@ -150,10 +151,10 @@ export default function LoginPage() {
               </div>
             )}
 
-            <button
+            <Button variant="primary"
               type="submit"
               disabled={loading}
-              className="btn btn-primary w-full py-2.5 rounded-xl font-semibold text-sm"
+              className="w-full py-2.5 rounded-xl font-semibold text-sm"
               style={{ marginTop: '4px' }}
             >
               {loading ? (
@@ -165,7 +166,7 @@ export default function LoginPage() {
                   {t.auth.signingIn}
                 </span>
               ) : t.auth.signIn}
-            </button>
+            </Button>
           </form>
         </div>
 

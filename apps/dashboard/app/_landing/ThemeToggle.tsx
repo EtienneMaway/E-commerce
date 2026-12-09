@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useThemeStore } from '../../store/theme.store';
 import styles from './landing.module.css';
+import { Button } from '../../components/ui/Button';
 
 /**
  * Light/dark switch for the public pages.
@@ -29,7 +30,7 @@ export function ThemeToggle({ label }: { label: string }) {
 
   const isDark = theme === 'dark';
   return (
-    <button
+    <Button variant="plain"
       type="button"
       onClick={toggle}
       className={styles.themeBtn}
@@ -46,6 +47,6 @@ export function ThemeToggle({ label }: { label: string }) {
           <path d="M20.5 14.6A8.6 8.6 0 1 1 9.4 3.5a6.9 6.9 0 0 0 11.1 11.1Z" />
         </svg>
       )}
-    </button>
+    </Button>
   );
 }

@@ -18,6 +18,7 @@ import { SalesProfitWidget } from '../../../../components/ui/SalesProfitWidget';
 import { useT } from '../../../../lib/i18n';
 import { personHandle } from '../../../../lib/person';
 import { usePermissions } from '../../../../lib/permissions';
+import { Button } from '../../../../components/ui/Button';
 
 interface InventoryEntry {
   id: string;
@@ -225,7 +226,7 @@ export default function ProductDetailPage({
         return (
           <div className="flex gap-1 flex-wrap justify-end">
             {showEdit && (
-              <button
+              <Button variant="secondary" size="sm"
                 onClick={() =>
                   setEditPriceTarget({
                     id: r.id,
@@ -235,11 +236,9 @@ export default function ProductDetailPage({
                     source: r.source,
                   })
                 }
-                className="btn btn-secondary"
-                style={{ fontSize: '12px', padding: '5px 12px' }}
               >
                 {t.inventory.editPriceBtn}
-              </button>
+              </Button>
             )}
           </div>
         );
@@ -288,7 +287,7 @@ export default function ProductDetailPage({
             </div>
             <div className="space-y-2 max-h-80 overflow-y-auto">
               {activeEntries.map((e) => (
-                <button
+                <Button variant="plain"
                   key={e.id}
                   onClick={() => {
                     setAdjustTarget({
@@ -313,15 +312,15 @@ export default function ProductDetailPage({
                   <div className="text-xs mt-0.5" style={{ color: 'var(--muted)' }}>
                     {formatDate(e.createdAt)}
                   </div>
-                </button>
+                </Button>
               ))}
             </div>
-            <button
+            <Button variant="secondary"
               onClick={() => setAdjustPickerOpen(false)}
-              className="btn btn-secondary w-full mt-4"
+              className="w-full mt-4"
             >
               {t.common.cancel}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -349,23 +348,16 @@ export default function ProductDetailPage({
               );
               if (!hasOwned || !can('products.manage')) return null;
               return (
-                <button
+                <Button variant="secondary" size="sm"
                   type="button"
                   onClick={() => setRenameOpen(true)}
                   disabled={hasActiveConsigned}
                   title={hasActiveConsigned ? t.inventory.renameConsignedBlocked : t.inventory.renameProduct}
-                  className="text-sm px-2 py-1 rounded-lg transition-colors"
-                  style={{
-                    color: hasActiveConsigned ? 'var(--muted)' : 'var(--primary)',
-                    background: 'transparent',
-                    border: '1px solid var(--border)',
-                    cursor: hasActiveConsigned ? 'not-allowed' : 'pointer',
-                    opacity: hasActiveConsigned ? 0.5 : 1,
-                  }}
+                  style={{ cursor: hasActiveConsigned ? 'not-allowed' : 'pointer', opacity: hasActiveConsigned ? 0.5 : 1 }}
                   aria-label={t.inventory.renameProduct}
                 >
                   ✏️ {t.inventory.renameProduct}
-                </button>
+                </Button>
               );
             })()}
           </div>
@@ -391,7 +383,7 @@ export default function ProductDetailPage({
         {activeEntries.length > 0 && (
           <div className="flex gap-2 flex-shrink-0 self-end sm:self-auto">
             {can('inventory.adjust') && (
-            <button
+            <Button variant="secondary"
               onClick={() => {
                 if (activeEntries.length === 1) {
                   const e = activeEntries[0];
@@ -405,15 +397,14 @@ export default function ProductDetailPage({
                   setAdjustPickerOpen(true);
                 }
               }}
-              className="btn btn-secondary"
             >
               {t.inventory.adjustStockTopBtn}
-            </button>
+            </Button>
             )}
             {unrestricted && (
-            <button onClick={() => setBulkPriceOpen(true)} className="btn btn-primary">
+            <Button variant="primary" onClick={() => setBulkPriceOpen(true)}>
               {t.inventory.editSellingPriceTopBtn}
-            </button>
+            </Button>
             )}
           </div>
         )}

@@ -17,6 +17,7 @@ import { usePageAccess } from '../../../../hooks/use-page-access';
 import { useToast } from '../../../../components/ui/Toast';
 import { useConfirm } from '../../../../components/ui/ConfirmDialog';
 import { formatDate, getErrorMessage } from '../../../../lib/utils';
+import { Button } from '../../../../components/ui/Button';
 
 /**
  * Hidden for now, deliberately — not deleted.
@@ -230,18 +231,16 @@ export default function BusinessSettingsPage() {
               >
                 <span className="font-semibold">{o.name}</span>
                 <div className="flex gap-2">
-                  <button
-                    className="btn btn-primary"
+                  <Button variant="primary"
                     onClick={() => respond.mutate({ id: o.id, accept: true })}
                   >
                     {t.shops.offerAccept}
-                  </button>
-                  <button
-                    className="btn btn-secondary"
+                  </Button>
+                  <Button variant="secondary"
                     onClick={() => respond.mutate({ id: o.id, accept: false })}
                   >
                     {t.shops.offerReject}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -338,13 +337,13 @@ export default function BusinessSettingsPage() {
                 </label>
               )}
             </div>
-            <button
-              className="btn btn-primary mt-4"
+            <Button variant="primary"
+              className="mt-4"
               disabled={saveOrg.isPending || !details.name?.trim()}
               onClick={() => saveOrg.mutate()}
             >
               {t.shops.saveBusiness}
-            </button>
+            </Button>
           </div>
         </section>
 
@@ -445,24 +444,21 @@ export default function BusinessSettingsPage() {
 
                   <div className="flex flex-wrap gap-2">
                     {!s.isDefault && !s.archivedAt && (
-                      <button
-                        className="btn btn-secondary"
+                      <Button variant="secondary"
                         onClick={() => act.mutate({ id: s.id, action: 'default' })}
                       >
                         {t.shops.makeDefault}
-                      </button>
+                      </Button>
                     )}
                     {s.archivedAt ? (
-                      <button
-                        className="btn btn-secondary"
+                      <Button variant="secondary"
                         onClick={() => act.mutate({ id: s.id, action: 'unarchive' })}
                       >
                         {t.shops.reopenBranch}
-                      </button>
+                      </Button>
                     ) : (
                       !s.isDefault && (
-                        <button
-                          className="btn btn-secondary"
+                        <Button variant="secondary"
                           onClick={async () => {
                             if (await confirm({ title: t.shops.closeBranch, description: t.shops.closedHint })) {
                               act.mutate({ id: s.id, action: 'archive' });
@@ -470,12 +466,11 @@ export default function BusinessSettingsPage() {
                           }}
                         >
                           {t.shops.closeBranch}
-                        </button>
+                        </Button>
                       )
                     )}
                     {!s.isDefault && (
-                      <button
-                        className="btn btn-danger"
+                      <Button variant="danger"
                         title={t.shops.deleteHint}
                         onClick={async () => {
                           if (await confirm({ title: t.shops.deleteBranch, description: t.shops.deleteHint, variant: 'danger' })) {
@@ -484,7 +479,7 @@ export default function BusinessSettingsPage() {
                         }}
                       >
                         {t.shops.deleteBranch}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -519,13 +514,12 @@ export default function BusinessSettingsPage() {
                 value={newBranch.city}
                 onChange={(e) => setNewBranch((b) => ({ ...b, city: e.target.value }))}
               />
-              <button
-                className="btn btn-primary"
+              <Button variant="primary"
                 disabled={!newBranch.name.trim() || addBranch.isPending}
                 onClick={() => addBranch.mutate()}
               >
                 {t.shops.addBranch}
-              </button>
+              </Button>
             </div>
           </div>
         </section>
@@ -559,9 +553,9 @@ export default function BusinessSettingsPage() {
               style={{ background: 'var(--danger-light)' }}
             >
               <span className="text-sm font-medium">{t.shops.transferPending('')}</span>
-              <button className="btn btn-secondary" onClick={() => cancelTransfer.mutate()}>
+              <Button variant="secondary" onClick={() => cancelTransfer.mutate()}>
                 {t.shops.transferCancel}
-              </button>
+              </Button>
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-3">
@@ -574,26 +568,24 @@ export default function BusinessSettingsPage() {
                   setNominee('');
                 }}
               />
-              <button
-                className="btn btn-danger"
+              <Button variant="danger"
                 disabled={!nominee || transfer.isPending}
                 onClick={() => transfer.mutate()}
               >
                 {t.shops.transferSend}
-              </button>
+              </Button>
               {candidates.length > 0 && !nominee && (
                 <div className="sm:col-span-3 flex flex-wrap gap-2">
                   {candidates.map((c: { id: string; username: string }) => (
-                    <button
+                    <Button variant="secondary"
                       key={c.id}
-                      className="btn btn-secondary"
                       onClick={() => {
                         setNominee(c.id);
                         setNomineeQuery(c.username);
                       }}
                     >
                       @{c.username}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}

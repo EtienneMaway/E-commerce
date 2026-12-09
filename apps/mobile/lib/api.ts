@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { RestockBase } from './restock-pricing';
 import * as SecureStore from 'expo-secure-store';
 
 export const TOKEN_KEY = 'auth_token';
@@ -227,6 +228,8 @@ export interface ProductSummary {
    *  for owner/full stock). The mini's app converts this product's prices at
    *  this rate instead of the live one. */
   usdToFcRateSnapshot?: string | null;
+  /** Simple products only: the prices a restock reuses (null = none of my own stock, can't restock). */
+  restockBase?: RestockBase | null;
   // Sized (carton-with-variants) products — absent on simple products.
   kind?: 'simple' | 'group';
   groupId?: string;
@@ -246,6 +249,18 @@ export const inventoryApi = {
     productName: string; unitCost: string; sellingPrice: string;
     quantity: number; category?: string; piecesPerCarton?: number;
   }) => api.post('/inventory/personal', body).then((r) => r.data),
+
+  /** Restock existing products. Omit `priceChange` to keep the current prices (the server applies them). */
+  restock: (body: {
+    items: Array<{
+      productName: string;
+      quantity: number;
+      priceChange?: {
+        unitCost: string; sellingPrice: string; cartonPrice?: string;
+        markupPercent?: number; taxPercent?: number; transportPercent?: number;
+      };
+    }>;
+  }) => api.post('/inventory/restock', body).then((r) => r.data),
 
   receiveFromSupplier: (body: {
     supplierUserId: string; productName: string; unitCost: string;
@@ -952,11 +967,21 @@ export interface BranchDestination {
   isDefault: boolean;
 }
 
+/** Last price a product was given to a branch at — the default for the next send. */
+export interface BranchGivenPrice {
+  productName: string;
+  /** USD per piece. */
+  unitPrice: string;
+  updatedAt: string;
+}
+
 export interface BranchTransferItem {
   id: string;
   productName: string;
   quantity: number;
   unitCost: string;
+  /** Price per piece the receiving branch owes. Null on transfers sent before given prices. */
+  givenPrice?: string | null;
   variantId: string | null;
   variantLabel: string | null;
 }
@@ -1017,9 +1042,11 @@ export const branchTransfersApi = {
     api.get('/branch-transfers', { params: { direction, page, limit } }).then((r) => r.data),
   send: (body: {
     toShopId: string;
-    items: { productName: string; quantity: number; variantId?: string }[];
+    items: { productName: string; quantity: number; variantId?: string; givenPrice?: string }[];
     note?: string;
   }): Promise<BranchTransfer> => api.post('/branch-transfers', body).then((r) => r.data),
+  givenPrices: (toShopId: string): Promise<BranchGivenPrice[]> =>
+    api.get('/branch-transfers/given-prices', { params: { toShopId } }).then((r) => r.data),
   receive: (id: string): Promise<BranchTransfer> =>
     api.patch(`/branch-transfers/${id}/receive`).then((r) => r.data),
   reject: (id: string, reason: string): Promise<BranchTransfer> =>

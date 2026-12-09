@@ -21,6 +21,7 @@ import {
 } from '../../../components/ui/ActorFilter';
 import { useAuthStore } from '../../../store/auth.store';
 import { usePersonaStore } from '../../../store/persona.store';
+import { Button } from '../../../components/ui/Button';
 
 const PAGE_SIZE = 10;
 
@@ -233,13 +234,12 @@ export default function ActivityPage() {
             >
               {t.activity.filters}
             </span>
-            <button
+            <Button variant="link"
               onClick={resetFilters}
-              className="text-xs font-semibold"
-              style={{ color: 'var(--primary)' }}
+              className="text-xs"
             >
               {t.activity.filterReset}
-            </button>
+            </Button>
           </div>
 
           <div className="flex flex-wrap gap-2 items-center mb-3">
@@ -247,7 +247,7 @@ export default function ActivityPage() {
               const active = selectedTypes.has(type);
               const c = TYPE_COLORS[type];
               return (
-                <button
+                <Button variant="plain"
                   key={type}
                   onClick={() => toggleType(type)}
                   className="text-xs font-semibold px-3 py-1.5 rounded-full transition-colors"
@@ -258,7 +258,7 @@ export default function ActivityPage() {
                   }}
                 >
                   {typeLabel(type, t)}
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -421,7 +421,7 @@ export default function ActivityPage() {
                 {t.activity.page(page, totalPages)}
               </span>
               <div className="flex gap-2">
-                <button
+                <Button variant="plain"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page <= 1}
                   className="text-xs font-semibold px-3 py-1.5 rounded-full"
@@ -433,8 +433,8 @@ export default function ActivityPage() {
                   }}
                 >
                   ←
-                </button>
-                <button
+                </Button>
+                <Button variant="plain"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page >= totalPages}
                   className="text-xs font-semibold px-3 py-1.5 rounded-full"
@@ -446,7 +446,7 @@ export default function ActivityPage() {
                   }}
                 >
                   →
-                </button>
+                </Button>
               </div>
             </div>
           )}

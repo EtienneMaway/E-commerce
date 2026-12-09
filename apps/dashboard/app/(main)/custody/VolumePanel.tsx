@@ -14,6 +14,7 @@ import { QK } from '../../../lib/query-keys';
 import { formatDate, getErrorMessage } from '../../../lib/utils';
 import { useT } from '../../../lib/i18n';
 import { useToast } from '../../../components/ui/Toast';
+import { Button } from '../../../components/ui/Button';
 
 /** Someone is in charge: show who, what has been offered, and who may sell it. */
 export default function VolumePanel({
@@ -143,9 +144,9 @@ export default function VolumePanel({
             {custody.note ? ` · ${custody.note}` : ''}
           </div>
         </div>
-        <button className="btn btn-secondary" onClick={onEnd} disabled={!canWrite}>
+        <Button variant="secondary" onClick={onEnd} disabled={!canWrite}>
           {t.custody.endCustody}
-        </button>
+        </Button>
       </div>
 
       <div className="card p-6">
@@ -175,13 +176,12 @@ export default function VolumePanel({
               disabled={!canWrite}
             />
           </div>
-          <button
-            className="btn btn-primary"
+          <Button variant="primary"
             disabled={!canWrite || !productName || !quantity || issue.isPending}
             onClick={() => issue.mutate()}
           >
             {t.custody.offerIt}
-          </button>
+          </Button>
         </div>
 
         {issueRows.length > 0 && (
@@ -205,12 +205,12 @@ export default function VolumePanel({
                 <div className="flex items-center gap-3">
                   <span style={{ color: 'var(--muted)' }}>{ISSUE_STATE[i.status]}</span>
                   {i.status === 'PENDING' && canWrite && (
-                    <button
-                      className="btn btn-ghost text-xs"
+                    <Button variant="ghost"
+                      className="text-xs"
                       onClick={() => cancelIssue.mutate(i.id)}
                     >
                       {t.custody.withdraw}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -240,13 +240,12 @@ export default function VolumePanel({
               </option>
             ))}
           </select>
-          <button
-            className="btn btn-secondary"
+          <Button variant="secondary"
             disabled={!canWrite || !newMember || addMember.isPending}
             onClick={() => addMember.mutate()}
           >
             {t.custody.add}
-          </button>
+          </Button>
         </div>
 
         {teamRows.length === 0 ? (
@@ -263,12 +262,12 @@ export default function VolumePanel({
               >
                 <span>{m.user?.name ?? m.user?.username ?? m.userId}</span>
                 {canWrite && (
-                  <button
-                    className="btn btn-ghost text-xs"
+                  <Button variant="ghost"
+                    className="text-xs"
                     onClick={() => removeMember.mutate(m.id)}
                   >
                     {t.custody.remove}
-                  </button>
+                  </Button>
                 )}
               </div>
             ))}

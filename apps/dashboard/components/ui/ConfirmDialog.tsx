@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 export type ConfirmVariant = 'default' | 'danger';
 
@@ -180,18 +181,12 @@ function ConfirmDialog({
             borderTop: '1px solid var(--border)',
           }}
         >
-          <button
+          <Button variant="secondary"
             onClick={onCancel}
-            className="px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-            style={{
-              background: 'var(--card)',
-              border: '1px solid var(--border)',
-              color: 'var(--foreground)',
-            }}
           >
             {cancelLabel}
-          </button>
-          <button
+          </Button>
+          <Button variant="plain"
             onClick={onConfirm}
             autoFocus
             className="px-4 py-2 rounded-lg text-sm font-semibold text-white transition-all"
@@ -201,7 +196,7 @@ function ConfirmDialog({
             }}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

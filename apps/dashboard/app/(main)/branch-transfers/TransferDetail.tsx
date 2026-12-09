@@ -10,6 +10,7 @@ import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { useToast } from '../../../components/ui/Toast';
 import { useT } from '../../../lib/i18n';
 import { TransferStatusPill } from './StatusPills';
+import { Button } from '../../../components/ui/Button';
 
 interface Props {
   transfer: BranchTransfer;
@@ -155,8 +156,8 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
                     {i.variantLabel && <span style={{ color: 'var(--muted)' }}> — {i.variantLabel}</span>}
                   </td>
                   <td className="text-right tabular-nums">{i.quantity}</td>
-                  <td className="text-right tabular-nums">{fmt(i.unitCost)}</td>
-                  <td className="text-right tabular-nums">{fmt(String(Number(i.unitCost) * i.quantity))}</td>
+                  <td className="text-right tabular-nums">{fmt(i.givenPrice ?? i.unitCost)}</td>
+                  <td className="text-right tabular-nums">{fmt(String(Number(i.givenPrice ?? i.unitCost) * i.quantity))}</td>
                 </tr>
               ))}
             </tbody>
@@ -196,38 +197,37 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
         )}
 
         <div className="flex gap-2 flex-wrap">
-          <button onClick={onClose} className="btn btn-secondary" disabled={busy}>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
             {t.common.close}
-          </button>
+          </Button>
           <div className="flex-1" />
           {isReceiver && !rejecting && (
             <>
-              <button className="btn btn-danger" disabled={busy} onClick={() => setRejecting(true)}>
+              <Button variant="danger" disabled={busy} onClick={() => setRejecting(true)}>
                 {t.branchTransfers.reject}
-              </button>
-              <button className="btn btn-primary" disabled={busy} onClick={onReceive}>
+              </Button>
+              <Button variant="primary" disabled={busy} onClick={onReceive}>
                 {t.branchTransfers.receiveAll}
-              </button>
+              </Button>
             </>
           )}
           {isReceiver && rejecting && (
             <>
-              <button className="btn btn-ghost" disabled={busy} onClick={() => setRejecting(false)}>
+              <Button variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
                 {t.common.cancel}
-              </button>
-              <button
-                className="btn btn-danger"
+              </Button>
+              <Button variant="danger"
                 disabled={busy || reason.trim().length === 0}
                 onClick={() => reject.mutate()}
               >
                 {t.branchTransfers.rejectSubmit}
-              </button>
+              </Button>
             </>
           )}
           {isSender && (
-            <button className="btn btn-danger" disabled={busy} onClick={onCancel}>
+            <Button variant="danger" disabled={busy} onClick={onCancel}>
               {t.branchTransfers.cancelTransfer}
-            </button>
+            </Button>
           )}
         </div>
       </div>

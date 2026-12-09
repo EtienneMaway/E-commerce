@@ -16,6 +16,7 @@ import { usePermissions } from '@/lib/permissions';
 import { consignmentHtml } from '../../../lib/print-templates';
 import { PrintDialog } from '../../../components/ui/PrintDialog';
 import { useAuthStore } from '../../../store/auth.store';
+import { Button } from '../../../components/ui/Button';
 
 type ConsignmentStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
 type Variant = 'pending' | 'accepted' | 'rejected' | 'cancelled';
@@ -82,16 +83,16 @@ export default function ConsignmentsPage() {
           <p className="page-sub">{t.consignments.sub}</p>
           <div className="flex gap-1.5 mt-3">
             {TABS.map((tb) => (
-              <button key={tb.value} onClick={() => setTab(tb.value)} className={`pill${activeTab === tb.value ? ' active' : ''}`}>
+              <Button variant="pill" active={activeTab === tb.value} key={tb.value} onClick={() => setTab(tb.value)}>
                 {tb.label}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
         {activeTab === 'outgoing' && can('consignments.send') && (
-          <button onClick={() => setSendOpen(true)} className="btn btn-primary flex-shrink-0">
+          <Button variant="primary" onClick={() => setSendOpen(true)} className="flex-shrink-0">
             {t.consignments.sendConsignment}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -158,13 +159,13 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         t: { title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
-    <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+    <div className="data-table-wrap">
       <div style={{ overflowX: 'auto' }}>
       <table className="w-full text-sm" style={{ minWidth: '600px' }}>
         <thead>
-          <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+          <tr className="data-table-head-row">
             {[t.consignments.colDebtor, t.consignments.colItems, t.consignments.colTotalValue, t.consignments.colStatus, t.consignments.colDate, ''].map((h) => (
-              <th key={h} className="px-4 py-3 text-left font-semibold text-xs uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+              <th key={h} className="data-table-head-cell">{h}</th>
             ))}
           </tr>
         </thead>
@@ -172,19 +173,19 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
           {rows.map((row, i) => (
             <React.Fragment key={row.id}>
               <tr
-                style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}
+                className="data-table-row"
+                style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}
               >
                 <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>
                   {row.debtor ? personHandle(row.debtor, t.common.closedAccount) : `@${row.debtorId}`}
                 </td>
                 <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>
-                  <button
+                  <Button variant="link"
                     className="text-xs underline"
-                    style={{ color: 'var(--primary)' }}
                     onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
                   >
                     {t.consignments.items(row.items.length)}
-                  </button>
+                  </Button>
                 </td>
                 <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>{formatCurrency(totalValue(row.items))}</td>
                 <td className="px-4 py-3">
@@ -193,29 +194,25 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
                 <td className="px-4 py-3" style={{ color: 'var(--muted)' }}>{formatDate(row.createdAt)}</td>
                 <td className="px-4 py-3">
                   <div className="flex gap-1.5">
-                    <button
+                    <Button variant="secondary" size="sm"
                       onClick={() => setPrintRow(row)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '12px', padding: '5px 12px' }}
                       title={t.print.printBtn}
                     >
                       🖨️
-                    </button>
+                    </Button>
                     {row.status === 'PENDING' && can('consignments.send') && (
-                      <button
+                      <Button variant="danger" size="sm"
                         onClick={() => cancelMutation.mutate(row.id)}
                         disabled={cancelMutation.isPending}
-                        className="btn btn-danger"
-                        style={{ fontSize: '12px', padding: '5px 12px' }}
                       >
                         {t.consignments.cancel}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </td>
               </tr>
               {expandedId === row.id && (
-                <tr style={{ background: '#F1F5F9' }}>
+                <tr style={{ background: 'var(--background)', borderBottom: '1px solid var(--border-subtle)' }}>
                   <td colSpan={6} className="px-6 py-3">
                     <ItemsDetail items={row.items} note={row.note} />
                   </td>
@@ -300,13 +297,13 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         t: { title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
-    <div className="rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--border)' }}>
+    <div className="data-table-wrap">
       <div style={{ overflowX: 'auto' }}>
       <table className="w-full text-sm" style={{ minWidth: '680px' }}>
         <thead>
-          <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+          <tr className="data-table-head-row">
             {[t.consignments.colSupplier, t.consignments.colItems, t.consignments.colTotalValue, t.consignments.colStatus, t.consignments.colDate, t.consignments.colNote, ''].map((h) => (
-              <th key={h} className="px-4 py-3 text-left font-semibold text-xs uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+              <th key={h} className="data-table-head-cell">{h}</th>
             ))}
           </tr>
         </thead>
@@ -314,19 +311,19 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
           {rows.map((row, i) => (
             <React.Fragment key={row.id}>
               <tr
-                style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}
+                className="data-table-row"
+                style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}
               >
                 <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>
                   {row.supplier ? personHandle(row.supplier, t.common.closedAccount) : `@${row.supplierId}`}
                 </td>
                 <td className="px-4 py-3">
-                  <button
+                  <Button variant="link"
                     className="text-xs underline"
-                    style={{ color: 'var(--primary)' }}
                     onClick={() => setExpandedId(expandedId === row.id ? null : row.id)}
                   >
                     {t.consignments.items(row.items.length)}
-                  </button>
+                  </Button>
                 </td>
                 <td className="px-4 py-3" style={{ color: 'var(--foreground)' }}>{formatCurrency(totalValue(row.items))}</td>
                 <td className="px-4 py-3">
@@ -336,32 +333,26 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
                 <td className="px-4 py-3 max-w-xs truncate" style={{ color: 'var(--muted)' }}>{row.note ?? '—'}</td>
                 <td className="px-4 py-3">
                   <div className="flex gap-1.5 flex-wrap">
-                    <button
+                    <Button variant="secondary" size="sm"
                       onClick={() => setPrintRow(row)}
-                      className="btn btn-secondary"
-                      style={{ fontSize: '12px', padding: '5px 12px' }}
                       title={t.print.printBtn}
                     >
                       🖨️
-                    </button>
+                    </Button>
                     {row.status === 'PENDING' && can('consignments.receive') && (
                       <>
-                        <button
+                        <Button variant="success" size="sm"
                           onClick={() => confirmMutation.mutate(row.id)}
                           disabled={confirmMutation.isPending || rejectMutation.isPending}
-                          className="btn btn-success"
-                          style={{ fontSize: '12px', padding: '5px 12px' }}
                         >
                           {t.consignments.confirm}
-                        </button>
-                        <button
+                        </Button>
+                        <Button variant="danger" size="sm"
                           onClick={() => rejectMutation.mutate(row.id)}
                           disabled={confirmMutation.isPending || rejectMutation.isPending}
-                          className="btn btn-danger"
-                          style={{ fontSize: '12px', padding: '5px 12px' }}
                         >
                           {t.consignments.reject}
-                        </button>
+                        </Button>
                       </>
                     )}
                   </div>
@@ -371,7 +362,7 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
                 </td>
               </tr>
               {expandedId === row.id && (
-                <tr style={{ background: '#F1F5F9' }}>
+                <tr style={{ background: 'var(--background)', borderBottom: '1px solid var(--border-subtle)' }}>
                   <td colSpan={7} className="px-6 py-3">
                     <ItemsDetail items={row.items} note={row.note} />
                   </td>

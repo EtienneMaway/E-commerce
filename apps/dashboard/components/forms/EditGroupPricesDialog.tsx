@@ -7,6 +7,7 @@ import { QK } from '../../lib/query-keys';
 import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 export interface GroupPriceTarget {
   id: string;
@@ -122,9 +123,9 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
           <h2 className="text-lg font-bold capitalize" style={{ color: 'var(--foreground)' }}>
             {t.sizedProducts.editPricesTitle} — {group.name}
           </h2>
-          <button onClick={onClose} style={{ color: 'var(--muted)' }}>
+          <Button variant="icon" onClick={onClose}>
             ✕
-          </button>
+          </Button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
@@ -210,10 +211,10 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
         </div>
 
         <div className="px-6 py-4 border-t flex gap-2" style={{ borderColor: 'var(--border)' }}>
-          <button onClick={onClose} className="btn btn-secondary flex-1">
+          <Button variant="secondary" onClick={onClose} className="flex-1">
             {t.common.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={() => {
               setError(null);
               if (sellBelowBuy) {
@@ -223,10 +224,10 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
               mutation.mutate();
             }}
             disabled={mutation.isPending || sellBelowBuy}
-            className="btn btn-primary flex-1"
+            className="flex-1"
           >
             {mutation.isPending ? t.sizedProducts.savingPrices : t.sizedProducts.savePrices}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

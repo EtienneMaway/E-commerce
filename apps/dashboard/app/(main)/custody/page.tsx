@@ -22,6 +22,7 @@ import HandoverDetail from './HandoverDetail';
 import AppointPanel from './AppointPanel';
 import VolumePanel from './VolumePanel';
 import MyCustodyPanel from './MyCustodyPanel';
+import { Button } from '../../../components/ui/Button';
 
 type Tab = 'volume' | 'handovers';
 
@@ -127,18 +128,12 @@ function OwnerCustodyPanel() {
             ['handovers', t.custody.tabHandovers],
           ] as const
         ).map(([key, label]) => (
-          <button
+          <Button variant="pill" active={tab === key}
             key={key}
             onClick={() => setTab(key)}
-            className="px-4 py-2 text-sm rounded-lg transition-colors"
-            style={
-              tab === key
-                ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                : { color: 'var(--muted)' }
-            }
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 

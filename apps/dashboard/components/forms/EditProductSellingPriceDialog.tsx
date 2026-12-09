@@ -8,6 +8,7 @@ import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 interface EditableEntry {
   id: string;
@@ -161,12 +162,12 @@ export function EditProductSellingPriceDialog({
               {t.inventory.bulkSellingSub}
             </p>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg" style={{ color: 'var(--muted)' }}>
+          <Button variant="icon" onClick={onClose}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
-          </button>
+          </Button>
         </div>
 
         {editable.length === 0 ? (
@@ -211,18 +212,14 @@ export function EditProductSellingPriceDialog({
             {piecesPerCarton && (
               <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
                 {(['unit', 'carton'] as const).map((m) => (
-                  <button
+                  <Button variant="pill" active={mode === m}
                     key={m}
                     type="button"
                     onClick={() => setMode(m)}
-                    className="flex-1 px-3 py-1.5 text-xs font-semibold transition-colors"
-                    style={{
-                      background: mode === m ? 'var(--primary)' : 'var(--surface)',
-                      color: mode === m ? '#fff' : 'var(--foreground)',
-                    }}
+                    className="flex-1"
                   >
                     {m === 'unit' ? t.inventory.bulkSellingUnitLabel : t.inventory.bulkSellingCartonLabel}
-                  </button>
+                  </Button>
                 ))}
               </div>
             )}
@@ -273,16 +270,16 @@ export function EditProductSellingPriceDialog({
             )}
 
             <div className="flex gap-2 pt-1">
-              <button onClick={onClose} className="btn btn-secondary flex-1">
+              <Button variant="secondary" onClick={onClose} className="flex-1">
                 {t.common.cancel}
-              </button>
-              <button
+              </Button>
+              <Button variant="primary"
                 onClick={() => mutation.mutate()}
                 disabled={!parsedUnit || parsedUnit <= 0 || !parsedCost || parsedCost <= 0 || mutation.isPending}
-                className="btn btn-primary flex-1"
+                className="flex-1"
               >
                 {mutation.isPending ? t.inventory.bulkSellingSubmitting : t.inventory.bulkSellingSubmit}
-              </button>
+              </Button>
             </div>
           </div>
         )}

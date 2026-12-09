@@ -126,6 +126,7 @@ describe('DashboardService.getShopBreakdown', () => {
         totalCost: '0.0000',
         salesProfit: '0.0000',
         externalProfit: '0.0000',
+        branchProfit: '0.0000',
         totalProfit: ctx.shopId === 'shop-1' ? '12.0000' : '2.0000',
       };
     });

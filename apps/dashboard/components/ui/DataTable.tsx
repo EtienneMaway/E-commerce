@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { Pagination } from './Pagination';
+import { Button } from './Button';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface Column<T = any> {
@@ -87,12 +88,12 @@ export function DataTable<T extends object>({
             />
           </div>
           {search && (
-            <button
+            <Button variant="ghost"
               onClick={() => setSearch('')}
-              className="btn btn-ghost text-xs px-2 py-1"
+              className="text-xs px-2 py-1"
             >
               Clear
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -104,16 +105,15 @@ export function DataTable<T extends object>({
               {columns.map((col) => (
                 <th key={col.key} className="data-table-head-cell">
                   {col.sortable ? (
-                    <button
+                    <Button variant="pill" active={sortKey === col.key}
                       onClick={() => toggleSort(col.key)}
-                      className="flex items-center gap-1 hover:text-foreground transition-colors"
-                      style={{ color: sortKey === col.key ? 'var(--primary)' : 'var(--muted)' }}
+                      className="flex items-center gap-1"
                     >
                       {col.header}
                       <span className="text-xs">
                         {sortKey === col.key ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
                       </span>
-                    </button>
+                    </Button>
                   ) : col.header}
                 </th>
               ))}

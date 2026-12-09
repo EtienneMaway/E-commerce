@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { authApi } from '../../lib/api';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 interface ChangePasswordDialogProps {
   open: boolean;
@@ -140,22 +141,18 @@ export function ChangePasswordDialog({ open, onClose }: ChangePasswordDialogProp
             {savedMsg && <p className="text-xs font-semibold" style={{ color: 'var(--success)' }}>{savedMsg}</p>}
 
             <div className="flex justify-end gap-2 pt-1">
-              <button
+              <Button variant="secondary"
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-                style={{ background: 'var(--card)', border: '1px solid var(--border)', color: 'var(--foreground)' }}
               >
                 {t.common.cancel}
-              </button>
-              <button
+              </Button>
+              <Button variant="primary"
                 type="submit"
                 disabled={mutation.isPending || !currentPassword || !newPassword || !confirmPassword}
-                className="px-4 py-2 rounded-lg text-sm font-semibold text-white transition-all disabled:opacity-50"
-                style={{ background: 'var(--primary)', boxShadow: '0 4px 12px -2px rgba(var(--primary-rgb),0.35)' }}
               >
                 {mutation.isPending ? t.settings.passwordSaving : t.settings.passwordSave}
-              </button>
+              </Button>
             </div>
           </form>
         </div>

@@ -8,6 +8,7 @@ import { useLocaleStore, type Locale } from '../../store/locale.store';
 import { useThemeStore } from '../../store/theme.store';
 import { useT } from '../../lib/i18n';
 import { ChangePasswordDialog } from './ChangePasswordDialog';
+import { Button } from './Button';
 
 const LOCALES: { value: Locale; flag: string; short: string }[] = [
   { value: 'en', flag: '🇬🇧', short: 'EN' },
@@ -65,7 +66,7 @@ export function UserMenu() {
   return (
     <div className="relative" ref={popoverRef}>
       {/* Trigger */}
-      <button
+      <Button variant="plain"
         onClick={() => setOpen((o) => !o)}
         aria-label="Open more menu"
         className="flex items-center gap-2 px-3 py-1.5 rounded-full transition-colors"
@@ -93,7 +94,7 @@ export function UserMenu() {
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
-      </button>
+      </Button>
 
       {/* Popover */}
       {open && (
@@ -156,7 +157,7 @@ export function UserMenu() {
               style={{ background: 'var(--surface)' }}
             >
               {LOCALES.map((l) => (
-                <button
+                <Button variant="plain"
                   key={l.value}
                   onClick={() => setLocale(l.value)}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 flex-1 justify-center"
@@ -168,14 +169,14 @@ export function UserMenu() {
                 >
                   <span>{l.flag}</span>
                   <span>{l.short}</span>
-                </button>
+                </Button>
               ))}
             </div>
           </div>
 
           {/* Currency */}
           <div className="px-4 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
-            <button
+            <Button variant="plain"
               onClick={toggleCurrency}
               className="w-full flex items-center gap-3 text-sm"
               style={{ color: 'var(--foreground)' }}
@@ -198,11 +199,11 @@ export function UserMenu() {
               >
                 {displayCurrency}
               </span>
-            </button>
+            </Button>
           </div>
 
           {/* Dark mode */}
-          <button
+          <Button variant="plain"
             onClick={toggleTheme}
             className="w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors"
             style={{ color: 'var(--foreground)', borderBottom: '1px solid var(--border)' }}
@@ -213,10 +214,10 @@ export function UserMenu() {
               {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
             </span>
             <span>{theme === 'dark' ? t.nav.lightMode : t.nav.darkMode}</span>
-          </button>
+          </Button>
 
           {/* Update password */}
-          <button
+          <Button variant="plain"
             onClick={() => { setOpen(false); setPasswordOpen(true); }}
             className="w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors"
             style={{ color: 'var(--foreground)', borderBottom: '1px solid var(--border)' }}
@@ -230,7 +231,7 @@ export function UserMenu() {
               </svg>
             </span>
             <span>{t.nav.updatePassword}</span>
-          </button>
+          </Button>
 
           {/* Visit website. Mirrors the sidebar link, which is the primary
               one; this is the reachable copy on mobile, where the sidebar is a
@@ -254,7 +255,7 @@ export function UserMenu() {
           </a>
 
           {/* Sign out */}
-          <button
+          <Button variant="plain"
             onClick={handleSignOut}
             className="w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors"
             style={{ color: 'var(--danger)' }}
@@ -267,7 +268,7 @@ export function UserMenu() {
               <line x1="21" y1="12" x2="9" y2="12" />
             </svg>
             <span>{t.nav.signOut}</span>
-          </button>
+          </Button>
         </div>
       )}
 

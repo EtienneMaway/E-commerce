@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { computeSpendRemaining, type SpendRemainingInput } from '../../lib/spend-remaining';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 interface Props {
   readonly input: SpendRemainingInput;
@@ -44,9 +45,9 @@ export function SpendRemainingDialog({ input }: Props) {
 
   return (
     <>
-      <button type="button" className="btn btn-secondary" onClick={() => setOpen(true)}>
+      <Button variant="secondary" type="button" onClick={() => setOpen(true)}>
         {t.expenses.spendLeftBtn}
-      </button>
+      </Button>
 
       {open && (
         <div
@@ -109,9 +110,9 @@ export function SpendRemainingDialog({ input }: Props) {
               className="px-6 py-3 flex justify-end"
               style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)' }}
             >
-              <button type="button" className="btn btn-primary" onClick={() => setOpen(false)} autoFocus>
+              <Button variant="primary" type="button" onClick={() => setOpen(false)} autoFocus>
                 {t.expenses.spendLeftClose}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

@@ -42,6 +42,7 @@ import {
   BranchTransferItem,
   BranchTransferLotDraw,
   BranchBalance,
+  BranchGivenPrice,
   BranchPayment,
 } from '../entities';
 
@@ -91,6 +92,7 @@ export const AppDataSource = new DataSource({
     BranchTransferItem,
     BranchTransferLotDraw,
     BranchBalance,
+    BranchGivenPrice,
     BranchPayment,
   ],
   migrations: [__dirname + '/migrations/*.{ts,js}'],

@@ -7,12 +7,16 @@ import { QK } from '../../lib/query-keys';
 import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { PercentSlider, ToggleSlider, Field, ComputedRow } from './pricing-controls';
+import { Button } from '../ui/Button';
 
 type EntryCurrency = 'USD' | 'FC';
 
 interface Props {
   open: boolean;
   onClose: () => void;
+  /** Opens the Restock dialog — offered when a typed name already exists. */
+  onSwitchToRestock?: () => void;
 }
 
 const CATEGORIES = [
@@ -49,8 +53,15 @@ interface ExistingProduct {
   latestCartonPrice: string | null;
   latestUnitCost: string;
   latestSellingPrice: string;
-  /** 'group' = a sized/composite product — excluded from the simple-product picker. */
+  /** 'group' = a sized/composite product. */
   kind?: 'simple' | 'group';
+}
+
+/** The existing product a typed name collides with, if any (names are stored lowercase). */
+function findExisting(name: string, products: readonly ExistingProduct[]): ExistingProduct | null {
+  const q = name.trim().toLowerCase();
+  if (!q) return null;
+  return products.find((p) => p.productName.toLowerCase() === q) ?? null;
 }
 
 interface ItemForm {
@@ -65,7 +76,6 @@ interface ItemForm {
   transportEnabled: boolean;
   transportPercent: number;
   inputMode: 'drag' | 'manual';
-  selectedExisting: ExistingProduct | null;
 }
 
 const EMPTY_ITEM: ItemForm = {
@@ -80,7 +90,6 @@ const EMPTY_ITEM: ItemForm = {
   transportEnabled: false,
   transportPercent: 0,
   inputMode: 'drag',
-  selectedExisting: null,
 };
 
 interface ComputedItem {
@@ -119,13 +128,12 @@ function computeItem(item: ItemForm): ComputedItem | null {
   };
 }
 
-export function AddPersonalProductDialog({ open, onClose }: Props) {
+export function AddPersonalProductDialog({ open, onClose, onSwitchToRestock }: Props) {
   const t = useT();
   const qc = useQueryClient();
   const toast = useToast();
   const [items, setItems] = useState<ItemForm[]>([{ ...EMPTY_ITEM }]);
   const [entryCurrency, setEntryCurrency] = useState<EntryCurrency>('USD');
-  const [focusedItemIndex, setFocusedItemIndex] = useState<number | null>(null);
   const [error, setError] = useState('');
 
   const { data: rateData } = useQuery({
@@ -176,27 +184,6 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
     setItems((prev) => (prev.length > 1 ? prev.filter((_, idx) => idx !== i) : prev));
   }, []);
 
-  const pickExisting = useCallback((i: number, p: ExistingProduct) => {
-    setItems((prev) =>
-      prev.map((it, idx) => {
-        if (idx !== i) return it;
-        return {
-          ...it,
-          selectedExisting: p,
-          productName: p.productName,
-          cartonPrice: p.latestCartonPrice
-            ? p.latestCartonPrice
-            : p.piecesPerCarton
-            ? (parseFloat(p.latestUnitCost) * p.piecesPerCarton).toFixed(4)
-            : '',
-          piecesPerCarton: p.piecesPerCarton ? String(p.piecesPerCarton) : '',
-          category: p.category ?? '',
-        };
-      }),
-    );
-    setFocusedItemIndex(null);
-  }, []);
-
   const grandTotal = useMemo(() => {
     let cost = 0;
     let pieces = 0;
@@ -211,9 +198,13 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
     return anyValid ? { cost: cost.toFixed(4), pieces } : null;
   }, [items]);
 
+  const products = existingProducts ?? [];
   const canSubmit =
     (!isFC || canUseFC) &&
     items.every((item) => {
+      // A name already in stock is a restock, not a new product — registering
+      // it here would overwrite its prices.
+      if (findExisting(item.productName, products)) return false;
       const c = computeItem(item);
       return (
         item.productName.trim().length > 0 &&
@@ -238,6 +229,10 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
           cartonPrice: toUsd(item.cartonPrice),
           quantity: cartons * ppc,
           piecesPerCarton: ppc,
+          // Remembered so a later restock can reuse the same breakdown.
+          markupPercent: item.markup,
+          taxPercent: item.taxEnabled ? item.taxPercent : 0,
+          transportPercent: item.transportEnabled ? item.transportPercent : 0,
           ...(item.category.trim() ? { category: item.category.trim() } : {}),
         };
       });
@@ -265,7 +260,6 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
     setItems([{ ...EMPTY_ITEM }]);
     setEntryCurrency('USD');
     setError('');
-    setFocusedItemIndex(null);
   }, []);
 
   if (!open) return null;
@@ -276,7 +270,7 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b" style={{ borderColor: 'var(--border)' }}>
           <h2 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{t.addProduct.title}</h2>
-          <button onClick={() => { resetForm(); onClose(); }} style={{ color: 'var(--muted)' }}>✕</button>
+          <Button variant="icon" onClick={() => { resetForm(); onClose(); }}>✕</Button>
         </div>
 
         {/* Scrollable body */}
@@ -288,23 +282,16 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
             </span>
             <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
               {(['USD', 'FC'] as const).map((c) => (
-                <button
+                <Button variant="pill" active={entryCurrency === c}
                   key={c}
                   type="button"
                   onClick={() => {
                     if (c === 'FC' && !canUseFC) return;
                     setEntryCurrency(c);
                   }}
-                  className="px-3 py-1.5 text-xs font-semibold transition-colors"
-                  style={{
-                    background: entryCurrency === c ? (c === 'FC' ? 'var(--warning)' : 'var(--primary)') : 'var(--surface)',
-                    color: entryCurrency === c ? '#fff' : 'var(--foreground)',
-                    opacity: c === 'FC' && !canUseFC ? 0.4 : 1,
-                    cursor: c === 'FC' && !canUseFC ? 'not-allowed' : 'pointer',
-                  }}
                 >
                   {c === 'USD' ? '$ USD' : 'FC'}
-                </button>
+                </Button>
               ))}
             </div>
             {isFC && sellingRate && (
@@ -329,13 +316,12 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
                 showRemove={items.length > 1}
                 onUpdate={(patch) => updateItem(i, patch)}
                 onRemove={() => removeItem(i)}
-                existingProducts={(existingProducts ?? []).filter((p) => p.kind !== 'group')}
-                focused={focusedItemIndex === i}
-                onFocus={() => setFocusedItemIndex(i)}
-                onBlur={() => setTimeout(() => {
-                  setFocusedItemIndex((cur) => (cur === i ? null : cur));
-                }, 150)}
-                onPickExisting={(p) => pickExisting(i, p)}
+                existing={findExisting(item.productName, products)}
+                onSwitchToRestock={
+                  onSwitchToRestock
+                    ? () => { resetForm(); onSwitchToRestock(); }
+                    : undefined
+                }
                 fmtPrice={fmtPrice}
                 t={t}
               />
@@ -343,14 +329,13 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
           </div>
 
           {/* Add another product */}
-          <button
+          <Button variant="link"
             type="button"
             onClick={addItem}
-            className="mt-3 text-sm font-medium"
-            style={{ color: 'var(--primary)' }}
+            className="mt-3 text-sm"
           >
             {t.addProduct.addAnother}
-          </button>
+          </Button>
 
           {/* Grand total */}
           {grandTotal && items.length > 1 && (
@@ -371,14 +356,14 @@ export function AddPersonalProductDialog({ open, onClose }: Props) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t flex gap-2" style={{ borderColor: 'var(--border)' }}>
-          <button onClick={() => { resetForm(); onClose(); }} className="btn btn-secondary flex-1">{t.common.cancel}</button>
-          <button
+          <Button variant="secondary" onClick={() => { resetForm(); onClose(); }} className="flex-1">{t.common.cancel}</Button>
+          <Button variant="primary"
             onClick={() => mutation.mutate()}
             disabled={mutation.isPending || !canSubmit}
-            className="btn btn-primary flex-1"
+            className="flex-1"
           >
             {mutation.isPending ? t.addProduct.submitting : t.addProduct.submit(items.length)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
@@ -394,11 +379,9 @@ interface ItemCardProps {
   showRemove: boolean;
   onUpdate: (patch: Partial<ItemForm>) => void;
   onRemove: () => void;
-  existingProducts: ExistingProduct[];
-  focused: boolean;
-  onFocus: () => void;
-  onBlur: () => void;
-  onPickExisting: (p: ExistingProduct) => void;
+  /** The product this item's name already matches — blocks registering it as new. */
+  existing: ExistingProduct | null;
+  onSwitchToRestock?: () => void;
   fmtPrice: (value: string) => string;
   t: ReturnType<typeof useT>;
 }
@@ -410,25 +393,13 @@ function ItemCard({
   showRemove,
   onUpdate,
   onRemove,
-  existingProducts,
-  focused,
-  onFocus,
-  onBlur,
-  onPickExisting,
+  existing,
+  onSwitchToRestock,
   fmtPrice,
   t,
 }: ItemCardProps) {
-  const matchingProducts = useMemo(() => {
-    const q = item.productName.trim().toLowerCase();
-    if (!q) return [];
-    return existingProducts
-      .filter((p) => p.productName.toLowerCase().includes(q))
-      .slice(0, 6);
-  }, [item.productName, existingProducts]);
-
   const computed = useMemo(() => computeItem(item), [item]);
 
-  const showSuggestions = focused && matchingProducts.length > 0;
 
   return (
     <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
@@ -438,69 +409,46 @@ function ItemCard({
           {t.addProduct.itemLabel(index + 1)}
         </span>
         {showRemove && (
-          <button
+          <Button variant="link"
             type="button"
             onClick={onRemove}
-            className="text-xs font-medium"
-            style={{ color: 'var(--danger)' }}
+            className="text-xs"
+            tone="danger"
             aria-label={t.addProduct.removeItem}
           >
             ✕ {t.addProduct.removeItem}
-          </button>
+          </Button>
         )}
       </div>
 
       <div className="space-y-3">
-        {/* Product name with autocomplete */}
+        {/* Product name — must be new; an existing name belongs in Restock */}
         <Field label={t.addProduct.productName}>
-          <div className="relative">
-            <input
-              value={item.productName}
-              onChange={(e) => {
-                onUpdate({ productName: e.target.value, selectedExisting: null });
-                onFocus();
-              }}
-              onFocus={onFocus}
-              onBlur={onBlur}
-              placeholder={t.addProduct.productNamePlaceholder}
-              className="input"
-              autoComplete="off"
-            />
-            {showSuggestions && (
-              <div
-                className="absolute z-10 left-0 right-0 mt-1 rounded-lg border shadow-lg overflow-hidden"
-                style={{ background: 'var(--card)', borderColor: 'var(--border)' }}
-              >
-                <div
-                  className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide"
-                  style={{ color: 'var(--muted)', background: 'var(--surface)' }}
+          <input
+            value={item.productName}
+            onChange={(e) => onUpdate({ productName: e.target.value })}
+            placeholder={t.addProduct.productNamePlaceholder}
+            className="input"
+            autoComplete="off"
+          />
+          {existing && (
+            <div
+              className="mt-1.5 rounded-lg border px-3 py-2 text-xs flex items-center justify-between gap-2"
+              style={{ borderColor: 'var(--warning)', background: 'var(--warning-light)', color: 'var(--foreground)' }}
+            >
+              <span>
+                {existing.kind === 'group' ? t.addProduct.nameExistsSized : t.addProduct.nameExists}
+              </span>
+              {existing.kind !== 'group' && onSwitchToRestock && (
+                <Button variant="link"
+                  type="button"
+                  onClick={onSwitchToRestock}
+                  className="whitespace-nowrap"
                 >
-                  {t.addProduct.suggestionsTitle}
-                </div>
-                {matchingProducts.map((p) => (
-                  <button
-                    type="button"
-                    key={p.productName}
-                    onMouseDown={(e) => { e.preventDefault(); onPickExisting(p); }}
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-[var(--surface)] transition-colors"
-                    style={{ color: 'var(--foreground)' }}
-                  >
-                    <div className="font-medium">
-                      {p.productName.charAt(0).toUpperCase() + p.productName.slice(1)}
-                    </div>
-                    <div className="text-xs" style={{ color: 'var(--muted)' }}>
-                      {p.category ?? '—'}
-                      {p.piecesPerCarton ? ` · ${p.piecesPerCarton} pcs/ctn` : ''}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          {item.selectedExisting && (
-            <p className="text-xs mt-1.5" style={{ color: 'var(--primary)' }}>
-              ✓ {t.addProduct.existingProductHint}
-            </p>
+                  {t.addProduct.restockInstead}
+                </Button>
+              )}
+            </div>
           )}
         </Field>
 
@@ -578,7 +526,7 @@ function ItemCard({
             role="tablist"
           >
             {(['drag', 'manual'] as const).map((m) => (
-              <button
+              <Button variant="pill" active={item.inputMode === m}
                 key={m}
                 type="button"
                 role="tab"
@@ -588,14 +536,9 @@ function ItemCard({
                   // Reset percentages when flipping mode (matches original behaviour).
                   onUpdate({ inputMode: m, markup: 0, taxPercent: 0, transportPercent: 0 });
                 }}
-                className="px-3 py-1.5 transition-colors"
-                style={{
-                  background: item.inputMode === m ? 'var(--primary)' : 'var(--surface)',
-                  color: item.inputMode === m ? '#fff' : 'var(--foreground)',
-                }}
               >
                 {m === 'drag' ? t.addProduct.inputModeDrag : t.addProduct.inputModeManual}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
@@ -648,137 +591,6 @@ function ItemCard({
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-/* ─── Percent slider ──────────────────────────────────────────────────────── */
-
-function PercentSlider({
-  label,
-  value,
-  onChange,
-  mode = 'drag',
-}: {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-  mode?: 'drag' | 'manual';
-}) {
-  const handleManualChange = (raw: string) => {
-    if (raw === '') {
-      onChange(0);
-      return;
-    }
-    const n = Math.max(0, Math.min(100, Number(raw)));
-    if (!Number.isNaN(n)) onChange(n);
-  };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{label}</span>
-        {mode === 'drag' && (
-          <span className="text-sm font-bold tabular-nums" style={{ color: 'var(--primary)' }}>{value}%</span>
-        )}
-      </div>
-      {mode === 'drag' ? (
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="percent-slider"
-        />
-      ) : (
-        <div className="relative">
-          <input
-            type="number"
-            min={0}
-            max={100}
-            step="0.01"
-            value={value === 0 ? '' : value}
-            placeholder="0"
-            onChange={(e) => handleManualChange(e.target.value)}
-            className="w-full px-3 py-2 pr-8 rounded-lg text-sm border outline-none tabular-nums"
-            style={{
-              background: 'var(--input)',
-              borderColor: 'var(--border)',
-              color: 'var(--foreground)',
-            }}
-          />
-          <span
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold pointer-events-none"
-            style={{ color: 'var(--muted)' }}
-          >
-            %
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ─── Toggle + slider combo ───────────────────────────────────────────────── */
-
-interface ToggleSliderProps {
-  label: string;
-  toggleLabel: string;
-  enabled: boolean;
-  onToggle: (v: boolean) => void;
-  value: number;
-  onChange: (v: number) => void;
-  mode?: 'drag' | 'manual';
-}
-
-function ToggleSlider({ label, toggleLabel, enabled, onToggle, value, onChange, mode = 'drag' }: ToggleSliderProps) {
-  return (
-    <div
-      className="rounded-xl p-3 border transition-colors"
-      style={{
-        borderColor: enabled ? 'var(--primary)' : 'var(--border)',
-        background: enabled ? 'rgba(var(--primary-rgb), 0.04)' : 'transparent',
-      }}
-    >
-      <label className="flex items-center gap-2 cursor-pointer select-none">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={enabled}
-          onClick={() => onToggle(!enabled)}
-          className="toggle-switch"
-          data-on={enabled || undefined}
-        >
-          <span className="toggle-thumb" />
-        </button>
-        <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{toggleLabel}</span>
-      </label>
-      {enabled && (
-        <div className="mt-3">
-          <PercentSlider label={label} value={value} onChange={onChange} mode={mode} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ─── Helpers ──────────────────────────────────────────────────────────────── */
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="block text-xs font-semibold mb-1 uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{label}</label>
-      {children}
-    </div>
-  );
-}
-
-function ComputedRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
-  return (
-    <div className="flex justify-between text-sm">
-      <span style={{ color: 'var(--muted)' }}>{label}</span>
-      <span style={{ color: highlight ? 'var(--foreground)' : 'var(--muted)', fontWeight: highlight ? 600 : 400 }}>{value}</span>
     </div>
   );
 }

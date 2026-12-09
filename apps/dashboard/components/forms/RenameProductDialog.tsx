@@ -7,6 +7,7 @@ import { QK } from '../../lib/query-keys';
 import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 interface Props {
   open: boolean;
@@ -72,7 +73,7 @@ export function RenameProductDialog({ open, currentName, onClose, onRenamed }: P
           <h2 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>
             {t.inventory.renameDialogTitle}
           </h2>
-          <button onClick={onClose} style={{ color: 'var(--muted)' }}>✕</button>
+          <Button variant="icon" onClick={onClose}>✕</Button>
         </div>
 
         <p className="text-xs mb-4 leading-relaxed" style={{ color: 'var(--muted)' }}>
@@ -102,16 +103,16 @@ export function RenameProductDialog({ open, currentName, onClose, onRenamed }: P
         </div>
 
         <div className="flex gap-2 mt-5">
-          <button onClick={onClose} className="btn btn-secondary flex-1">
+          <Button variant="secondary" onClick={onClose} className="flex-1">
             {t.common.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={() => mutation.mutate(trimmed)}
             disabled={!canSubmit}
-            className="btn btn-primary flex-1"
+            className="flex-1"
           >
             {mutation.isPending ? t.inventory.renameSubmitting : t.inventory.renameSubmit}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

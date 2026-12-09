@@ -23,6 +23,7 @@ const TopProductsChart = dynamic(
 );
 import { DataTable, type Column } from '../../../../components/ui/DataTable';
 import { useT } from '../../../../lib/i18n';
+import { Button } from '../../../../components/ui/Button';
 
 type RankBy = 'profit' | 'revenue' | 'qty';
 type Period = '7d' | '30d' | '90d' | 'all';
@@ -102,17 +103,17 @@ export default function TopProductsPage() {
           <div className="flex gap-3 mt-3 flex-wrap">
             <div className="flex gap-1.5">
               {RANK_OPTIONS.map((r) => (
-                <button key={r.value} onClick={() => setRankBy(r.value)} className={`pill${rankBy === r.value ? ' active' : ''}`}>
+                <Button variant="pill" active={rankBy === r.value} key={r.value} onClick={() => setRankBy(r.value)}>
                   {r.label}
-                </button>
+                </Button>
               ))}
             </div>
             <div className="w-px" style={{ background: 'var(--border)' }} />
             <div className="flex gap-1.5">
               {PERIODS.map((p) => (
-                <button key={p.value} onClick={() => setPeriod(p.value)} className={`pill${period === p.value ? ' active' : ''}`}>
+                <Button variant="pill" active={period === p.value} key={p.value} onClick={() => setPeriod(p.value)}>
                   {p.label}
-                </button>
+                </Button>
               ))}
             </div>
           </div>

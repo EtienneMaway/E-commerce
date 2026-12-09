@@ -200,8 +200,26 @@ export const inventoryApi = {
       category?: string;
       cartonPrice?: string;
       piecesPerCarton?: number;
+      markupPercent?: number;
+      taxPercent?: number;
+      transportPercent?: number;
     }>;
   }) => api.post('/inventory/personal/bulk', body).then((r) => r.data),
+  /** Restock existing products. Omit `priceChange` to keep the current prices (the server applies them). */
+  restock: (body: {
+    items: Array<{
+      productName: string;
+      quantity: number;
+      priceChange?: {
+        unitCost: string;
+        sellingPrice: string;
+        cartonPrice?: string;
+        markupPercent?: number;
+        taxPercent?: number;
+        transportPercent?: number;
+      };
+    }>;
+  }) => api.post('/inventory/restock', body).then((r) => r.data),
   receiveFromSupplier: (body: { supplierUserId: string; productName: string; unitCost: string; sellingPrice: string; quantity: number; category?: string; cartonPrice?: string; piecesPerCarton?: number }) =>
     api.post('/inventory/receive', body).then((r) => r.data),
   updateEntryPrices: (id: string, body: { unitCost?: string; sellingPrice?: string }) =>
@@ -417,6 +435,11 @@ export const consignmentsApi = {
     /** Optional people teaming up with the recipient on this batch — record only. */
     teamMembers?: { name: string; phone?: string }[];
   }) => api.post('/consignments', body).then((r) => r.data),
+  /** Last price each product (and size) was given to this recipient at — defaults for the next give. */
+  lastPrices: (
+    debtorUserId: string,
+  ): Promise<{ productName: string; variantId: string | null; agreedUnitPrice: string; givenAt: string }[]> =>
+    api.get('/consignments/last-prices', { params: { debtorUserId } }).then((r) => r.data),
   outgoing: () => api.get('/consignments/outgoing').then((r) => r.data),
   incoming: () => api.get('/consignments/incoming').then((r) => r.data),
   /** One page, newest first. The unpaged readers above stay for callers that need the whole set. */
@@ -1684,10 +1707,21 @@ export interface BranchTransferItem {
   id: string;
   productName: string;
   quantity: number;
+  /** Weighted buying price of the lots drawn (the giving branch's cost). */
   unitCost: string;
+  /** Price per piece the receiving branch owes. Null on transfers sent before given prices (valued at unitCost). */
+  givenPrice?: string | null;
   variantId: string | null;
   variantLabel: string | null;
   piecesPerCarton: number | null;
+}
+
+/** Last price a product was given to a branch at — the default for the next send. */
+export interface BranchGivenPrice {
+  productName: string;
+  /** USD per piece. */
+  unitPrice: string;
+  updatedAt: string;
 }
 
 export interface BranchTransfer {
@@ -1702,7 +1736,7 @@ export interface BranchTransfer {
   answeredBy: BranchPersonRef | null;
   fromCustodyId: string | null;
   toCustodyId: string | null;
-  /** Σ quantity × carried unit cost, USD at 4dp — what the receiver owes once received. */
+  /** Σ quantity × given price (older transfers: carried unit cost), USD at 4dp — what the receiver owes once received. */
   totalValue: string;
   note: string | null;
   rejectionReason: string | null;
@@ -1757,9 +1791,11 @@ export const branchTransfersApi = {
     api.get(`/branch-transfers/${id}`).then((r) => r.data),
   send: (body: {
     toShopId: string;
-    items: { productName: string; quantity: number; variantId?: string }[];
+    items: { productName: string; quantity: number; variantId?: string; givenPrice?: string }[];
     note?: string;
   }): Promise<BranchTransfer> => api.post('/branch-transfers', body).then((r) => r.data),
+  givenPrices: (toShopId: string): Promise<BranchGivenPrice[]> =>
+    api.get('/branch-transfers/given-prices', { params: { toShopId } }).then((r) => r.data),
   receive: (id: string): Promise<BranchTransfer> =>
     api.patch(`/branch-transfers/${id}/receive`).then((r) => r.data),
   reject: (id: string, reason: string): Promise<BranchTransfer> =>

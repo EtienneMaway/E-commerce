@@ -20,7 +20,7 @@ import { AllowedFor } from '../common/decorators/allowed-for.decorator';
 import { RequiresService } from '../common/decorators/requires-service.decorator';
 import { CurrentActorContext } from '../common/decorators/current-actor-context.decorator';
 import type { ActorContext } from '../common/types/actor-context';
-import { ConsignmentsService } from './consignments.service';
+import { ConsignmentsService, type LastGivenPrice } from './consignments.service';
 import { CreateConsignmentDto } from './dto/create-consignment.dto';
 import { ConsignmentRequest } from '../entities';
 import { ListConsignmentsDto } from './dto/list-consignments.dto';
@@ -57,6 +57,22 @@ export class ConsignmentsController {
     @Query() query: ListConsignmentsDto,
   ): Promise<ConsignmentRequest[] | Paginated<ConsignmentRequest>> {
     return this.consignmentsService.findOutgoing(ctx, query);
+  }
+
+  @Get('last-prices')
+  @RequiresService('consignments.send')
+  @ApiOperation({
+    summary: 'Last price each product was given to one recipient at (defaults for the next give)',
+    description:
+      'Per product, and per size for sized products. Read from this business\'s give history ' +
+      '(this branch, or every branch under All branches). Products never given to them are absent.',
+  })
+  @ApiResponse({ status: 200, description: '[{ productName, variantId, agreedUnitPrice, givenAt }]' })
+  lastPrices(
+    @CurrentActorContext() ctx: ActorContext,
+    @Query('debtorUserId', new ParseUUIDPipe()) debtorUserId: string,
+  ): Promise<LastGivenPrice[]> {
+    return this.consignmentsService.lastPrices(ctx, debtorUserId);
   }
 
   @Patch(':id/cancel')

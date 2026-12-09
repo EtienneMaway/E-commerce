@@ -40,6 +40,16 @@ import { CustodyService } from '../custody/custody.service';
 import { ActorContext } from '../common/types/actor-context';
 import { holderScope, readScope, requireShop } from '../common/shop-scope';
 
+/** Last price a product (or one size of it) was given to one recipient at. */
+export interface LastGivenPrice {
+  productName: string;
+  /** Set for one size of a sized product. */
+  variantId: string | null;
+  /** USD per piece. */
+  agreedUnitPrice: string;
+  givenAt: string;
+}
+
 @Injectable()
 export class ConsignmentsService {
   constructor(
@@ -233,6 +243,43 @@ export class ConsignmentsService {
       { debtor: true, items: { actor: true }, teamMembers: true },
       query,
     );
+  }
+
+  /**
+   * The last price each product (and each size of a sized product) was given to
+   * `debtorUserId` at, from this business — this branch, or every branch under
+   * "All branches". The give form defaults to it, so giving the same goods to the
+   * same mini or debtor doesn't mean re-typing the price. Read from the give
+   * history (no separate table): the newest give counts whatever became of it,
+   * the same rule as branch given prices.
+   */
+  async lastPrices(ctx: ActorContext, debtorUserId: string): Promise<LastGivenPrice[]> {
+    const qb = this.requestRepo.manager
+      .createQueryBuilder()
+      .select('DISTINCT ON (i.product_name, i.variant_id) i.product_name', 'productName')
+      .addSelect('i.variant_id', 'variantId')
+      .addSelect('i.agreed_unit_price', 'agreedUnitPrice')
+      .addSelect('r.created_at', 'givenAt')
+      .from('consignment_items', 'i')
+      .innerJoin('consignment_requests', 'r', 'r.id = i.consignment_request_id')
+      .where('r.supplier_org_id = :orgId', { orgId: ctx.orgId })
+      .andWhere('r.debtor_id = :debtorUserId', { debtorUserId })
+      .orderBy('i.product_name')
+      .addOrderBy('i.variant_id')
+      .addOrderBy('r.created_at', 'DESC');
+    if (ctx.shopId) qb.andWhere('r.supplier_shop_id = :shopId', { shopId: ctx.shopId });
+    const rows = await qb.getRawMany<{
+      productName: string;
+      variantId: string | null;
+      agreedUnitPrice: string;
+      givenAt: Date;
+    }>();
+    return rows.map((r) => ({
+      productName: r.productName,
+      variantId: r.variantId,
+      agreedUnitPrice: new Decimal(r.agreedUnitPrice).toFixed(4),
+      givenAt: new Date(r.givenAt).toISOString(),
+    }));
   }
 
   /**

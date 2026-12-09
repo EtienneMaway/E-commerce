@@ -44,6 +44,7 @@ import {
   BranchTransferItem,
   BranchTransferLotDraw,
   BranchBalance,
+  BranchGivenPrice,
   BranchPayment,
 } from './entities';
 import { AuthModule } from './auth/auth.module';
@@ -125,6 +126,7 @@ import { CustodyAccessModule } from './common/services/custody-access.module';
           BranchTransferItem,
           BranchTransferLotDraw,
           BranchBalance,
+          BranchGivenPrice,
           BranchPayment,
         ],
         // Synchronize is OFF everywhere (including dev). All schema changes go

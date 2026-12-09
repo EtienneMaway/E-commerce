@@ -33,6 +33,7 @@ import { useAuthStore } from '../../../store/auth.store';
 import { usePersonaStore } from '../../../store/persona.store';
 import { SpendRemainingDialog } from '../../../components/ui/SpendRemainingDialog';
 import { RequestErrorDialog } from '../../../components/ui/RequestErrorDialog';
+import { Button } from '../../../components/ui/Button';
 
 interface CashPosition {
   totalExpenses: string;
@@ -408,14 +409,14 @@ export default function ExpensesPage() {
               <div className="text-xs" style={{ color: 'var(--danger)' }}>{formError}</div>
             )}
 
-            <button
+            <Button variant="primary"
               type="submit"
-              className="btn btn-primary w-full"
+              className="w-full"
               disabled={createMutation.isPending || !canWrite}
               title={isAllShops ? t.shops.allShopsNotice : undefined}
             >
               {createMutation.isPending ? t.expenses.submitting : t.expenses.submit}
-            </button>
+            </Button>
           </form>
         </div>
         )}
@@ -459,18 +460,13 @@ export default function ExpensesPage() {
           <div className="card" style={{ padding: '16px' }}>
             <div className="flex flex-wrap gap-2 items-center">
               {filterTabs.map((tab) => (
-                <button
+                <Button variant="pill"
                   key={tab.key}
+                  active={filter === tab.key}
                   onClick={() => setFilter(tab.key)}
-                  className="text-xs font-semibold px-3 py-1.5 rounded-full"
-                  style={{
-                    background: filter === tab.key ? 'var(--primary-light)' : 'transparent',
-                    color: filter === tab.key ? 'var(--primary)' : 'var(--muted)',
-                    border: `1px solid ${filter === tab.key ? 'rgba(var(--primary-rgb),0.2)' : 'var(--border)'}`,
-                  }}
                 >
                   {tab.label}
-                </button>
+                </Button>
               ))}
               {filter === 'lastN' && (
                 <input
@@ -610,7 +606,7 @@ export default function ExpensesPage() {
                         })()}
                       </td>
                       <td className="data-table-cell text-right">
-                        <button
+                        <Button variant="link"
                           onClick={async () => {
                             const ok = await confirmDialog({
                               title: t.expenses.delete,
@@ -620,12 +616,12 @@ export default function ExpensesPage() {
                             });
                             if (ok) deleteMutation.mutate(row.id);
                           }}
-                          className="text-xs font-semibold"
-                          style={{ color: 'var(--danger)' }}
+                          className="text-xs"
+                          tone="danger"
                           disabled={deleteMutation.isPending}
                         >
                           {t.expenses.delete}
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -663,20 +659,18 @@ export default function ExpensesPage() {
               {t.expenses.overBudgetBody(formatCurrency(overBudgetProjection))}
             </p>
             <div className="flex gap-2 justify-end">
-              <button
+              <Button variant="secondary"
                 onClick={() => setOverBudgetOpen(false)}
-                className="btn btn-secondary"
                 disabled={createMutation.isPending}
               >
                 {t.common.cancel}
-              </button>
-              <button
+              </Button>
+              <Button variant="danger"
                 onClick={() => createMutation.mutate(true)}
-                className="btn btn-danger"
                 disabled={createMutation.isPending}
               >
                 {t.expenses.overBudgetConfirm}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
