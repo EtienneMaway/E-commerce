@@ -14,6 +14,7 @@ import { useFormatCurrency } from '../../../../lib/currency';
 import { DataTable, type Column } from '../../../../components/ui/DataTable';
 import { Badge } from '../../../../components/ui/Badge';
 import { useT } from '../../../../lib/i18n';
+import { Button } from '../../../../components/ui/Button';
 
 const ALL_REASONS = [
   'PURCHASE',
@@ -331,9 +332,9 @@ export default function StockMovementsPage() {
             />
           </div>
           <div className="flex items-end">
-            <button onClick={clearFilters} className="btn btn-secondary w-full">
+            <Button variant="secondary" onClick={clearFilters} className="w-full">
               {t.stockMovements.filterClear}
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -368,20 +369,18 @@ export default function StockMovementsPage() {
                 {t.stockMovements.pageOf(page, totalPages)}
               </span>
               <div className="flex gap-2">
-                <button
-                  className="btn btn-secondary"
+                <Button variant="secondary"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
                   {t.stockMovements.prev}
-                </button>
-                <button
-                  className="btn btn-secondary"
+                </Button>
+                <Button variant="secondary"
                   disabled={page >= totalPages}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 >
                   {t.stockMovements.next}
-                </button>
+                </Button>
               </div>
             </div>
           </>

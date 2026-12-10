@@ -61,6 +61,34 @@ export function formatCartonInfoLine(item: ReceiptItem): string {
   return `${formatFc(cartonPrice)} / ctn (${ppc} pcs)`;
 }
 
+/**
+ * One product as a framed block — the same on the 80mm HTML and on ESC/POS:
+ *   1. Jus ice 180ml            11 995 FC
+ *      4 ctn + 2 pcs (114 pcs)
+ *      Carton (28 pcs): 9 408 FC
+ *      Piece: 336 FC
+ * The number marks where a record starts; a dashed rule follows it. Cartons
+ * come from the item when the sale recorded them, else from qty ÷ carton size.
+ */
+export interface ItemBlock {
+  readonly title: string;
+  readonly total: string;
+  readonly details: readonly string[];
+}
+
+export function itemBlock(item: ReceiptItem, index: number): ItemBlock {
+  const ppc = item.piecesPerCarton && item.piecesPerCarton > 0 ? item.piecesPerCarton : 0;
+  const cartons = ppc ? (item.cartons ?? Math.floor(item.qty / ppc)) : 0;
+  const loose = ppc ? (item.cartons !== undefined ? item.extraPieces ?? 0 : item.qty % ppc) : item.qty;
+  const qtyLine = cartons > 0
+    ? `${cartons} ctn${loose ? ` + ${loose} pcs` : ''} (${item.qty} pcs)`
+    : `${item.qty} pcs`;
+  const details = [qtyLine];
+  if (ppc) details.push(`Carton (${ppc} pcs): ${formatFc(item.cartonPriceFc ?? item.unitPriceFc * ppc)}`);
+  details.push(`Pièce: ${formatFc(item.unitPriceFc)}`);
+  return { title: `${index + 1}. ${item.productName}`, total: formatFc(item.totalFc), details };
+}
+
 function formatFc(value: number): string {
   return new Intl.NumberFormat('fr-CD').format(Math.round(value)) + ' FC';
 }
@@ -84,22 +112,15 @@ function escapeHtml(s: string): string {
  */
 export function buildThermalReceiptHtml(data: ReceiptData): string {
   const itemRows = data.items
-    .map((item) => {
-      const total = formatFc(item.totalFc);
-      const unit = formatFc(item.unitPriceFc);
-      const packaging = formatPackagingLine(item);
-      const cartonInfo = formatCartonInfoLine(item);
+    .map((item, i) => {
+      const b = itemBlock(item, i);
       return `
         <div class="row item">
           <div class="line">
-            <span class="name">${escapeHtml(item.productName)}</span>
-            <span class="total">${total}</span>
+            <span class="name">${escapeHtml(b.title)}</span>
+            <span class="total">${b.total}</span>
           </div>
-          ${packaging ? `<div class="line unit"><span>&nbsp;&nbsp;${escapeHtml(packaging)}</span></div>` : ''}
-          <div class="line unit">
-            <span>&nbsp;&nbsp;${item.qty} × ${unit}</span>
-          </div>
-          ${cartonInfo ? `<div class="line unit"><span>&nbsp;&nbsp;${escapeHtml(cartonInfo)}</span></div>` : ''}
+          ${b.details.map((d) => `<div class="line unit"><span class="detail">${escapeHtml(d)}</span></div>`).join('')}
         </div>`;
     })
     .join('');
@@ -145,7 +166,9 @@ export function buildThermalReceiptHtml(data: ReceiptData): string {
     .meta { font-size: 10.5px; }
     .meta-row { display: flex; justify-content: space-between; }
     .meta-row .label { color: #555; }
-    .row.item { margin: 1.2mm 0; }
+    .row.item { padding: 1.4mm 0 1.6mm; border-bottom: 1px dashed #777; }
+    .row.item:last-child { border-bottom: none; }
+    .line .detail { padding-left: 4mm; }
     .line { display: flex; justify-content: space-between; gap: 4mm; }
     .line .name { flex: 1; text-transform: capitalize; word-break: break-word; }
     .line .total { white-space: nowrap; font-weight: 700; }

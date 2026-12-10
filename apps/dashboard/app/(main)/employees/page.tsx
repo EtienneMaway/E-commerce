@@ -20,6 +20,7 @@ import { useToast } from '../../../components/ui/Toast';
 import { UserSearchInput } from '../../../components/ui/UserSearchInput';
 import { useT, type Translations } from '../../../lib/i18n';
 import { isClosedAccount } from '../../../lib/person';
+import { Button } from '../../../components/ui/Button';
 
 type TabKey = 'active' | 'sent' | 'received' | 'archive';
 
@@ -83,7 +84,7 @@ function BranchPill({
   onClick: () => void;
 }) {
   return (
-    <button
+    <Button variant="plain"
       type="button"
       onClick={onClick}
       className={`branch-pill${active ? ' is-active' : ''}`}
@@ -91,7 +92,7 @@ function BranchPill({
     >
       <span>{label}</span>
       <span className="branch-count">{count}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -169,20 +170,16 @@ export default function EmployeesPage() {
             handovers.approve and only needs the list. */}
         {!isCurrentlyEmployee && can('employees.manage') && (
           <div className="flex gap-2 flex-wrap">
-            <button
+            <Button variant="secondary"
               onClick={() => setShowExternal(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium border"
-              style={{ borderColor: 'rgba(168,85,247,0.4)', color: '#C084FC' }}
             >
               {t.employees.externalEmployee}
-            </button>
-            <button
+            </Button>
+            <Button variant="primary"
               onClick={() => setShowHire(true)}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-              style={{ background: 'var(--brand-gradient)' }}
             >
               {t.employees.hireUser}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -216,17 +213,12 @@ export default function EmployeesPage() {
 
       <div className="flex gap-1 mb-4 border-b" style={{ borderColor: 'rgba(127,127,127,0.15)' }}>
         {(['active', 'sent', 'received', 'archive'] as TabKey[]).map((k) => (
-          <button
+          <Button variant="pill" active={tab === k}
             key={k}
             onClick={() => setTab(k)}
-            className="px-4 py-2 text-sm font-medium transition-colors"
-            style={{
-              color: tab === k ? 'var(--primary-dark)' : 'rgba(127,127,127,0.8)',
-              borderBottom: tab === k ? '2px solid var(--primary-dark)' : '2px solid transparent',
-            }}
           >
             {tabLabel(t, k)}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -298,6 +290,7 @@ function EmploymentRow({
     const ok = await confirm({
       title: t.employees.removeConfirmTitle(who),
       description: t.employees.removeConfirmDescription,
+      highlights: [{ label: t.confirm.fieldPerson, value: who, emphasis: true }],
       confirmLabel: t.employees.remove,
       variant: 'danger',
     });
@@ -455,16 +448,12 @@ function EmploymentRow({
 
 function ActionBtn({ label, onClick, disabled, primary }: { label: string; onClick: () => void; disabled?: boolean; primary?: boolean }) {
   return (
-    <button
+    <Button variant="pill" active={primary}
       onClick={onClick}
       disabled={disabled}
-      className="px-3 py-1.5 rounded-md text-xs font-medium disabled:opacity-50"
-      style={primary
-        ? { background: 'var(--primary)', color: '#fff' }
-        : { border: '1px solid rgba(127,127,127,0.3)' }}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -534,17 +523,15 @@ function HireModal({ onClose, qc }: { onClose: () => void; qc: ReturnType<typeof
           <div className="text-xs" style={{ color: '#EF4444' }}>{getErrorMessage(create.error)}</div>
         )}
         <div className="flex justify-end gap-2 pt-2">
-          <button onClick={onClose} className="px-3 py-1.5 rounded-md text-sm" style={{ border: '1px solid rgba(127,127,127,0.3)' }}>
+          <Button variant="secondary" onClick={onClose}>
             {t.employees.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={() => create.mutate()}
             disabled={!selected || create.isPending}
-            className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-            style={{ background: 'var(--primary)' }}
           >
             {t.employees.sendRequest}
-          </button>
+          </Button>
         </div>
       </div>
     </ModalShell>
@@ -583,9 +570,9 @@ function ExternalEmployeeModal({ onClose, qc }: { onClose: () => void; qc: Retur
             <Row label={t.employees.fieldSystemUsername} value={result.username} mono />
           </div>
           <div className="flex justify-end pt-2">
-            <button onClick={onClose} className="px-3 py-1.5 rounded-md text-sm text-white" style={{ background: '#A855F7' }}>
+            <Button variant="primary" size="sm" onClick={onClose}>
               {t.employees.done}
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
@@ -635,17 +622,15 @@ function ExternalEmployeeModal({ onClose, qc }: { onClose: () => void; qc: Retur
             <div className="text-xs" style={{ color: '#EF4444' }}>{getErrorMessage(create.error)}</div>
           )}
           <div className="flex justify-end gap-2 pt-2">
-            <button onClick={onClose} className="px-3 py-1.5 rounded-md text-sm" style={{ border: '1px solid rgba(127,127,127,0.3)' }}>
+            <Button variant="secondary" onClick={onClose}>
               {t.employees.cancel}
-            </button>
-            <button
+            </Button>
+            <Button variant="primary" size="sm"
               onClick={() => create.mutate()}
               disabled={!name || create.isPending}
-              className="px-3 py-1.5 rounded-md text-sm text-white disabled:opacity-50"
-              style={{ background: '#A855F7' }}
             >
               {create.isPending ? t.employees.creating : t.employees.create}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -659,7 +644,7 @@ function ModalShell({ onClose, title, children }: { onClose: () => void; title: 
       <div className="w-full max-w-md p-5 rounded-xl border" style={{ background: 'var(--card)', borderColor: 'rgba(127,127,127,0.2)' }}>
         <div className="flex items-center justify-between mb-3">
           <h2 className="font-semibold">{title}</h2>
-          <button onClick={onClose} className="text-xl leading-none opacity-60 hover:opacity-100">×</button>
+          <Button variant="icon" onClick={onClose}>×</Button>
         </div>
         {children}
       </div>
@@ -753,14 +738,14 @@ function BranchLine({
           {/* Only the employee may answer — that is the consent the flow is for. */}
           {isParty && !isEmployer && (
             <>
-              <button className="btn btn-primary" style={{ padding: '2px 10px' }}
+              <Button variant="primary" style={{ padding: '2px 10px' }}
                 onClick={() => respond.mutate(true)}>
                 {t.employees.transferAccept}
-              </button>
-              <button className="btn btn-secondary" style={{ padding: '2px 10px' }}
+              </Button>
+              <Button variant="secondary" style={{ padding: '2px 10px' }}
                 onClick={() => respond.mutate(false)}>
                 {t.employees.transferReject}
-              </button>
+              </Button>
             </>
           )}
         </>
@@ -784,24 +769,23 @@ function BranchLine({
                   </option>
                 ))}
             </select>
-            <button
-              className="btn btn-primary"
+            <Button variant="primary"
               style={{ padding: '2px 10px' }}
               disabled={!target || propose.isPending}
               onClick={() => propose.mutate()}
             >
               {t.employees.transferSend}
-            </button>
-            <button className="btn btn-secondary" style={{ padding: '2px 10px' }}
+            </Button>
+            <Button variant="secondary" style={{ padding: '2px 10px' }}
               onClick={() => setMoving(false)}>
               {t.common.cancel}
-            </button>
+            </Button>
           </>
         ) : (
-          <button className="btn btn-secondary" style={{ padding: '2px 10px' }}
+          <Button variant="secondary" style={{ padding: '2px 10px' }}
             onClick={() => setMoving(true)}>
             {t.employees.transferBtn}
-          </button>
+          </Button>
         )
       )}
     </div>
@@ -859,6 +843,11 @@ function TierLine({
     const ok = await confirm({
       title: t.employees.tierChangeConfirmTitle(who, tierLabel(t, otherTier)),
       description: t.employees.tierChangeConfirmBody,
+      highlights: [
+        { label: t.confirm.fieldPerson, value: who },
+        { label: t.confirm.fieldNewType, value: tierLabel(t, otherTier), emphasis: true },
+      ],
+      variant: 'warning',
       confirmLabel: t.employees.tierChangeConfirmCta,
     });
     if (ok) propose.mutate(otherTier);
@@ -874,28 +863,27 @@ function TierLine({
           {/* Only the employee may answer — that is the consent the flow is for. */}
           {isParty && !isEmployer && (
             <>
-              <button className="btn btn-primary" style={{ padding: '2px 10px' }}
+              <Button variant="primary" style={{ padding: '2px 10px' }}
                 onClick={() => respond.mutate(true)}>
                 {t.employees.tierChangeAccept}
-              </button>
-              <button className="btn btn-secondary" style={{ padding: '2px 10px' }}
+              </Button>
+              <Button variant="secondary" style={{ padding: '2px 10px' }}
                 onClick={() => respond.mutate(false)}>
                 {t.employees.tierChangeReject}
-              </button>
+              </Button>
             </>
           )}
         </>
       )}
 
       {isEmployer && open && !employment.pendingTier && (
-        <button
-          className="btn btn-secondary"
+        <Button variant="secondary"
           style={{ padding: '2px 10px' }}
           disabled={propose.isPending}
           onClick={handlePropose}
         >
           {t.employees.tierChangeBtn(tierLabel(t, otherTier))}
-        </button>
+        </Button>
       )}
     </div>
   );

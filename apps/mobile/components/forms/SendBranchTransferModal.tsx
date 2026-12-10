@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Pressable } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { branchTransfersApi, custodyApi, inventoryApi } from '../../lib/api';
+import { branchTransfersApi, custodyApi, inventoryApi, type ProductSummary } from '../../lib/api';
+import { useExchangeRate, useFormatCurrency } from '../../lib/currency';
 import { QK } from '../../lib/query-keys';
 import { Button } from '../ui/Button';
 import { getErrorMessage } from '../../lib/utils';
@@ -10,6 +11,7 @@ import { useBrand } from '../../lib/theme';
 import { showAlert } from '../../lib/alert';
 import { FormModal } from '../ui/FormModal';
 import { Icon } from '../ui/Icon';
+import { Toggle } from '../ui/Toggle';
 import { ProductPickerSheet } from './ProductPickerSheet';
 import {
   emptyPick,
@@ -52,6 +54,53 @@ function issueText(t: T, issue: PickIssue): string {
 
 const digits = (v: string): string => v.replace(/[^0-9]/g, '');
 
+/**
+ * Owner's "Change price" state for one product — the same two ways to set a
+ * price as the give-to-mini form. Typed amounts are FC.
+ */
+interface GivenEdit {
+  on: boolean;
+  mode: 'manual' | 'pct';
+  /** FC per piece (manual). */
+  piece: string;
+  /** FC per carton (manual, products with cartons). */
+  carton: string;
+  /** Markup over the buying price, % (pct). */
+  markup: string;
+}
+const NO_EDIT: GivenEdit = { on: false, mode: 'manual', piece: '', carton: '', markup: '' };
+
+/** Decimal input → number; accepts a comma, which some Android keyboards type. */
+const decimal = (v: string): number => parseFloat(v.replace(',', '.')) || 0;
+
+/** USD per piece an open edit resolves to; null when % has no buying price to work from. */
+function editedPieceUsd(edit: GivenEdit, costUsd: number | null, rate: number): number | null {
+  if (edit.mode === 'pct') return costUsd == null ? null : costUsd * (1 + decimal(edit.markup) / 100);
+  return decimal(edit.piece) / rate;
+}
+
+/**
+ * Buying price per piece a first send would default to (the server works out
+ * the exact weighted figure from the lots it draws). Sized: average over sizes
+ * weighted by stock.
+ */
+function costEstimateOf(p: ProductSummary | undefined): number | null {
+  if (!p) return null;
+  if (p.variants?.length) {
+    let qty = 0;
+    let cost = 0;
+    for (const v of p.variants) {
+      const c = parseFloat(v.unitCost);
+      if (!Number.isFinite(c) || v.available <= 0) continue;
+      qty += v.available;
+      cost += c * v.available;
+    }
+    return qty > 0 ? cost / qty : null;
+  }
+  const c = parseFloat(p.restockBase?.unitCost ?? p.latestUnitCost);
+  return Number.isFinite(c) && c > 0 ? c : null;
+}
+
 export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
   const t = useT();
   const brand = useBrand();
@@ -61,6 +110,20 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
+  const [priceEdits, setPriceEdits] = useState<Record<string, GivenEdit>>({});
+  const fmt = useFormatCurrency();
+  // Branch-to-branch money converts at the System Rate (nothing is exchanged).
+  const rate = parseFloat(useExchangeRate()) || 1;
+
+  const { data: givenPrices } = useQuery({
+    queryKey: QK.branchGivenPrices(toShopId),
+    queryFn: () => branchTransfersApi.givenPrices(toShopId),
+    enabled: visible && !!toShopId,
+  });
+  const rememberedOf = useMemo(
+    () => new Map((givenPrices ?? []).map((g) => [g.productName, parseFloat(g.unitPrice)])),
+    [givenPrices],
+  );
 
   const { data: destinations } = useQuery({
     queryKey: QK.branchDestinations,
@@ -83,6 +146,16 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
     [isOwner, mine, products],
   );
   const byKey = useMemo(() => new Map(catalog.map((p) => [p.key, p])), [catalog]);
+  const costOf = useMemo(
+    () => new Map((products ?? []).map((p) => [p.productName, costEstimateOf(p)])),
+    [products],
+  );
+  /** USD per piece this product will be given at: typed, else remembered, else cost estimate. */
+  const priceOf = (name: string): number | null => {
+    const e = priceEdits[name];
+    if (e?.on) return editedPieceUsd(e, costOf.get(name) ?? null, rate);
+    return rememberedOf.get(name) ?? costOf.get(name) ?? null;
+  };
   const rows = picks
     .map((pk) => ({ ...pk, product: byKey.get(pk.key) }))
     .filter((r): r is typeof r & { product: PickProduct } => !!r.product)
@@ -112,19 +185,28 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
     setPickerOpen(false);
     setNote('');
     setTried(false);
+    setPriceEdits({});
   };
 
   const send = useMutation({
     mutationFn: () =>
       branchTransfersApi.send({
         toShopId,
-        items: rows.flatMap((r) => r.resolved.items),
+        items: rows.flatMap((r) => {
+          const e = priceEdits[r.product.productName];
+          // Untoggled → no price sent: the server gives at the remembered price
+          // (or the buying price the first time) and remembers it again.
+          const typed = e?.on ? editedPieceUsd(e, costOf.get(r.product.productName) ?? null, rate) : null;
+          const givenPrice = typed != null && typed > 0 ? typed.toFixed(4) : undefined;
+          return r.resolved.items.map((it) => (givenPrice ? { ...it, givenPrice } : it));
+        }),
         ...(note.trim() ? { note: note.trim() } : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.branchTransfersAll });
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['custody'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
       showAlert(t.branchTransfers.sentTitle, t.branchTransfers.sentBody(toName));
       reset();
       onClose();
@@ -137,6 +219,14 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
     if (!toShopId) return showAlert(t.branchTransfers.sendTitle, t.branchTransfers.errDestination);
     if (rows.length === 0) return showAlert(t.branchTransfers.sendTitle, t.branchTransfers.errLines);
     if (rows.some((r) => r.resolved.issue)) return showAlert(t.branchTransfers.sendTitle, t.branchTransfers.errFix);
+    if (rows.some((r) => {
+      const e = priceEdits[r.product.productName];
+      if (!e?.on) return false;
+      const v = editedPieceUsd(e, costOf.get(r.product.productName) ?? null, rate);
+      return v == null || v <= 0;
+    })) {
+      return showAlert(t.branchTransfers.sendTitle, t.branchTransfers.errGivenPrice);
+    }
     send.mutate();
   };
 
@@ -161,7 +251,11 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
             {(destinations ?? []).map((d) => (
               <Pressable
                 key={d.shopId}
-                onPress={() => setToShopId(d.shopId)}
+                onPress={() => {
+                  setToShopId(d.shopId);
+                  // Prices are per destination — start over from that branch's defaults.
+                  setPriceEdits({});
+                }}
                 className={`px-4 py-2 rounded-full border ${
                   toShopId === d.shopId ? 'bg-primary border-primary' : 'bg-card border-border'
                 }`}
@@ -277,10 +371,35 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
                 </Text>
               ) : null}
               {show && issue ? <Text className="text-danger text-[12px] font-semibold mt-2">{issueText(t, issue)}</Text> : null}
+
+              <GivenPrice
+                t={t}
+                remembered={rememberedOf.get(p.productName) ?? null}
+                costEstimate={costOf.get(p.productName) ?? null}
+                piecesPerCarton={p.kind === 'simple' ? p.piecesPerCarton : 0}
+                units={issue ? 0 : resolved.units}
+                canChange={isOwner}
+                branchName={toShopId ? toName : ''}
+                edit={priceEdits[p.productName] ?? NO_EDIT}
+                onEdit={(next) => setPriceEdits((m) => ({ ...m, [p.productName]: next }))}
+                fmt={(usd) => fmt(usd, 0)}
+                rate={rate}
+                placeholderColor={brand.mutedSubtle}
+              />
             </View>
           );
         })}
-        {totalUnits > 0 && <Text className="text-muted text-xs text-right mb-5">{t.branchTransfers.totalUnits(totalUnits)}</Text>}
+        {totalUnits > 0 && (
+          <Text className="text-muted text-xs text-right mb-5">
+            {t.branchTransfers.totalUnits(totalUnits)}
+            {toShopId && rows.every((r) => priceOf(r.product.productName) != null)
+              ? ` · ${t.branchTransfers.givenTotalOwes(
+                  toName,
+                  fmt(rows.reduce((n, r) => n + (priceOf(r.product.productName) ?? 0) * r.resolved.units, 0), 0),
+                )}`
+              : ''}
+          </Text>
+        )}
 
         <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-2">{t.branchTransfers.note}</Text>
         <TextInput
@@ -337,3 +456,185 @@ function Hint({ t, p }: { t: T; p: PickProduct }) {
   );
 }
 
+interface GivenPriceProps {
+  t: T;
+  /** Last price given to the chosen branch, USD per piece; null = never sent there. */
+  remembered: number | null;
+  /** Buying-price estimate, USD per piece (the first-send default). */
+  costEstimate: number | null;
+  /** Pieces in one carton; 0 = no carton size. */
+  piecesPerCarton: number;
+  units: number;
+  /** Only the owner may set a new price; a custodian gives at the remembered one. */
+  canChange: boolean;
+  /** The chosen branch's name; empty = none chosen yet. */
+  branchName: string;
+  edit: GivenEdit;
+  onEdit: (next: GivenEdit) => void;
+  /** USD → FC display. */
+  fmt: (usd: number) => string;
+  /** System Rate, FC per USD. */
+  rate: number;
+  placeholderColor: string;
+}
+
+/** FC string for an input: whole francs for cartons, up to 2 decimals per piece. */
+const fcText = (usd: number, rate: number, dp: number): string => String(Number((usd * rate).toFixed(dp)));
+
+/**
+ * The price per carton and per piece the receiving branch owes for one
+ * product: the last one given to that branch — the first time, the buying
+ * price, called out so it isn't missed. "Change price" (owner only) works like
+ * the give-to-mini form: a carton or piece price, or a markup over buying price.
+ */
+function GivenPrice({ t, remembered, costEstimate, piecesPerCarton, units, canChange, branchName, edit, onEdit, fmt, rate, placeholderColor }: GivenPriceProps) {
+  const b = t.branchTransfers;
+  if (!branchName) return <Text className="text-muted text-[12px] mt-3">{b.givenPickBranchFirst}</Text>;
+
+  const ppc = piecesPerCarton > 0 ? piecesPerCarton : 0;
+  const firstTime = remembered == null;
+  const current = remembered ?? costEstimate;
+  const next = edit.on ? editedPieceUsd(edit, costEstimate, rate) : current;
+  const changed = edit.on && current != null && next != null && Math.abs(next - current) > 0.00005;
+  const belowCost = edit.on && next != null && costEstimate != null && next < costEstimate - 0.00005;
+  const ok = (n: number | null): n is number => n != null && n > 0;
+  const field = 'border rounded-xl px-3 py-2.5 text-text bg-background border-border';
+
+  const open = (): void => {
+    const start = current ?? 0;
+    const markup = costEstimate && costEstimate > 0 && current != null ? (current / costEstimate - 1) * 100 : 0;
+    onEdit({
+      on: true,
+      mode: 'manual',
+      piece: start > 0 ? fcText(start, rate, 2) : '',
+      carton: start > 0 && ppc ? fcText(start * ppc, rate, 0) : '',
+      markup: String(Math.max(0, Math.round(markup * 100) / 100)),
+    });
+  };
+  const clean = (v: string): string => v.replace(/[^0-9.,]/g, '');
+  const setPiece = (v: string): void => {
+    const n = decimal(v);
+    onEdit({ ...edit, piece: clean(v), carton: ppc && n > 0 ? String(Math.round(n * ppc)) : edit.carton });
+  };
+  const setCarton = (v: string): void => {
+    const n = decimal(v);
+    onEdit({ ...edit, carton: clean(v), piece: ppc && n > 0 ? String(Number((n / ppc).toFixed(2))) : edit.piece });
+  };
+
+  return (
+    <View className={`bg-surface rounded-xl p-3 mt-3 border ${firstTime ? 'border-warning' : 'border-border'}`}>
+      {firstTime ? (
+        <View className="bg-warning/15 rounded-lg px-2.5 py-2 mb-2">
+          <View className="self-start bg-warning rounded px-1.5 py-0.5">
+            <Text className="text-white text-[10px] font-bold uppercase">{b.givenFirstBadge}</Text>
+          </View>
+          <Text className="text-text text-xs font-semibold mt-1.5">{b.givenFirstExplain(branchName)}</Text>
+        </View>
+      ) : (
+        <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-2">{b.givenLastTo(branchName)}</Text>
+      )}
+
+      {ppc > 0 ? (
+        <View className="flex-row justify-between py-0.5">
+          <Text className="text-muted text-xs">{b.givenPerCarton(ppc)}</Text>
+          <Text className="text-text text-xs font-bold">{current != null ? fmt(current * ppc) : b.givenAtCost}</Text>
+        </View>
+      ) : null}
+      <View className="flex-row justify-between py-0.5">
+        <Text className="text-muted text-xs">{b.givenPerPiece}</Text>
+        <Text className="text-text text-xs font-bold">{current != null ? fmt(current) : b.givenAtCost}</Text>
+      </View>
+
+      {canChange ? (
+        <View className="flex-row justify-between items-center mt-2">
+          <Text className="text-text font-semibold text-sm">{b.givenChange}</Text>
+          <Toggle value={edit.on} onChange={(on) => (on ? open() : onEdit(NO_EDIT))} accessibilityLabel={b.givenChange} />
+        </View>
+      ) : null}
+
+      {edit.on ? (
+        <View className="mt-2">
+          {/* Manual / markup — the same two modes as giving to a mini */}
+          <View className="flex-row gap-2 mb-2">
+            {(['manual', 'pct'] as const).map((m) => {
+              const disabled = m === 'pct' && costEstimate == null;
+              const on = edit.mode === m;
+              return (
+                <Pressable
+                  key={m}
+                  disabled={disabled}
+                  onPress={() => onEdit({ ...edit, mode: m })}
+                  className={`px-3.5 py-1.5 rounded-full border ${on ? 'bg-primary border-primary' : 'bg-card border-border'} ${disabled ? 'opacity-40' : ''}`}
+                >
+                  <Text className={`text-xs font-semibold ${on ? 'text-white' : 'text-muted'}`}>
+                    {m === 'manual' ? b.givenModeManual : b.givenModePct}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {costEstimate == null ? <Text className="text-muted text-[11px] mb-2">{b.givenPctNeedsCost}</Text> : null}
+
+          {edit.mode === 'manual' ? (
+            <View className="flex-row gap-2">
+              {ppc > 0 ? (
+                <View className="flex-1">
+                  <Text className="text-muted text-[11px] mb-1">{b.givenNewCarton(ppc)}</Text>
+                  <TextInput value={edit.carton} onChangeText={setCarton} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={placeholderColor} className={field} />
+                </View>
+              ) : null}
+              <View className="flex-1">
+                <Text className="text-muted text-[11px] mb-1">{b.givenNewPiece}</Text>
+                <TextInput value={edit.piece} onChangeText={setPiece} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={placeholderColor} className={field} />
+              </View>
+            </View>
+          ) : (
+            <View>
+              <Text className="text-muted text-[11px] mb-1">{b.givenMarkupOverCost(fmt(costEstimate ?? 0))}</Text>
+              <TextInput
+                value={edit.markup}
+                onChangeText={(v) => onEdit({ ...edit, markup: clean(v) })}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={placeholderColor}
+                className={field}
+              />
+            </View>
+          )}
+
+          <View className="flex-row mt-3">
+            <Text className="flex-1" />
+            <Text className="w-24 text-right font-mono text-[10px] uppercase text-muted">{b.givenOld}</Text>
+            <Text className="w-24 text-right font-mono text-[10px] uppercase text-muted">{b.givenNewCol}</Text>
+          </View>
+          {ppc > 0 ? (
+            <CompareLine label={b.givenPerCarton(ppc)} old={current != null ? fmt(current * ppc) : '—'} next={ok(next) ? fmt(next * ppc) : '—'} changed={changed} />
+          ) : null}
+          <CompareLine label={b.givenPerPiece} old={current != null ? fmt(current) : '—'} next={ok(next) ? fmt(next) : '—'} changed={changed} />
+          {units > 0 ? (
+            <CompareLine label={b.givenOwes(units)} old={current != null ? fmt(current * units) : '—'} next={ok(next) ? fmt(next * units) : '—'} changed={changed} />
+          ) : null}
+          {belowCost ? <Text className="text-danger text-[12px] font-semibold mt-2">{b.givenBelowCost(fmt(costEstimate!))}</Text> : null}
+          <Text className="text-muted text-[11px] mt-2">{b.givenNextDefault}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+interface CompareLineProps {
+  label: string;
+  old: string;
+  next: string;
+  changed: boolean;
+}
+
+function CompareLine({ label, old, next, changed }: CompareLineProps) {
+  return (
+    <View className="flex-row py-0.5">
+      <Text className="flex-1 text-muted text-xs">{label}</Text>
+      <Text className={`w-24 text-right text-xs text-muted ${changed ? 'line-through' : ''}`}>{old}</Text>
+      <Text className={`w-24 text-right text-xs ${changed ? 'text-primary font-bold' : 'text-text'}`}>{next}</Text>
+    </View>
+  );
+}

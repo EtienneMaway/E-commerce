@@ -21,6 +21,7 @@ import {
   requestPrinter,
   testPrint,
 } from '../../../lib/bluetooth-printer';
+import { Button } from '../../../components/ui/Button';
 
 export default function SettingsPage() {
   const t = useT();
@@ -113,7 +114,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="page-content space-y-6" style={{ maxWidth: '560px' }}>
+      <div className="page-content space-y-6" style={{ maxWidth: '1200px' }}>
 
         {/* ── Inverted-rate warning ───────────────────────────────────── */}
         {ratesInverted && (
@@ -143,6 +144,11 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {/* Desktop: two columns — money & rates on the left, business & preferences on the
+            right. Phones keep one column in the original order (A, B, C below). */}
+        <div className="grid gap-6 items-start lg:grid-cols-2 lg:grid-rows-[auto_1fr]">
+        {/* Business & preferences, upper half */}
+        <div className="space-y-6 lg:col-start-2 lg:row-start-1">
         {/* ── Business & branches ─────────────────────────────────────── */}
         {canManageShops && (
           <Link href="/settings/business" className="card block" style={{ padding: '24px' }}>
@@ -165,10 +171,9 @@ export default function SettingsPage() {
           </p>
           <div className="flex gap-2">
             {(['USD', 'FC'] as const).map((c) => (
-              <button
+              <Button variant="secondary"
                 key={c}
                 onClick={() => displayCurrency !== c && toggle()}
-                className="btn"
                 style={{
                   fontSize: '13px',
                   padding: '7px 20px',
@@ -179,11 +184,14 @@ export default function SettingsPage() {
                 }}
               >
                 {c === 'USD' ? '$ USD' : 'FC'}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
 
+        </div>
+        {/* Money & rates + printer (desktop: left column, spanning both rows) */}
+        <div className="space-y-6 lg:col-start-1 lg:row-start-1 lg:row-span-2">
         {/* ── Global exchange rate ────────────────────────────────────── */}
         {/* /settings itself is always reachable (password, language, printer),
             so the owner-only cards inside it are gated individually. */}
@@ -237,9 +245,9 @@ export default function SettingsPage() {
               {savedMsg && <p className="text-xs font-semibold" style={{ color: 'var(--success)' }}>{savedMsg}</p>}
 
               <div className="flex items-center gap-3">
-                <button type="submit" disabled={rateMutation.isPending} className="btn btn-primary">
+                <Button variant="primary" type="submit" disabled={rateMutation.isPending}>
                   {rateMutation.isPending ? t.settings.rateSaving : t.settings.rateSave}
-                </button>
+                </Button>
                 {rateData?.updatedAt && (
                   <span className="text-xs" style={{ color: 'var(--muted)' }}>
                     {t.settings.rateLastUpdated}: {formatDate(rateData.updatedAt)}
@@ -312,10 +320,9 @@ export default function SettingsPage() {
               {sellingRateError && <p className="text-xs" style={{ color: 'var(--danger)' }}>{sellingRateError}</p>}
               {sellingRateSavedMsg && <p className="text-xs font-semibold" style={{ color: 'var(--success)' }}>{sellingRateSavedMsg}</p>}
 
-              <button
+              <Button variant="secondary"
                 type="submit"
                 disabled={sellingRateMutation.isPending}
-                className="btn"
                 style={{
                   background: 'var(--warning)',
                   color: '#fff',
@@ -323,16 +330,21 @@ export default function SettingsPage() {
                 }}
               >
                 {sellingRateMutation.isPending ? t.settings.rateSaving : t.settings.rateSave}
-              </button>
+              </Button>
             </form>
           )}
         </div>
         </>
         )}
 
-        {can('pricing.catalog') && <QuantityDiscountsCard />}
-
+        {/* Device setting; sits under the rates so both columns end at a similar height. */}
         <ThermalPrinterCard />
+        </div>
+        {/* Business & preferences, lower half (desktop: right column, under business & currency) */}
+        <div className="space-y-6 lg:col-start-2 lg:row-start-2">
+        {can('pricing.catalog') && <QuantityDiscountsCard />}
+        </div>
+        </div>
 
         {/* Every signed-in user can close their own account — this is not an
             owner privilege, and Google Play requires an in-app route to it. */}
@@ -474,9 +486,9 @@ function QuantityDiscountsCard() {
           {error && <p className="text-xs" style={{ color: 'var(--danger)' }}>{error}</p>}
           {savedMsg && <p className="text-xs font-semibold" style={{ color: 'var(--success)' }}>{savedMsg}</p>}
 
-          <button type="submit" disabled={mutation.isPending} className="btn btn-primary">
+          <Button variant="primary" type="submit" disabled={mutation.isPending}>
             {mutation.isPending ? t.settings.qdSaving : t.settings.qdSave}
-          </button>
+          </Button>
         </form>
       )}
     </div>
@@ -550,17 +562,16 @@ function ThermalPrinterCard() {
                 </div>
               </div>
               <div className="flex gap-2 flex-wrap">
-                <button
+                <Button variant="secondary"
                   onClick={handleTest}
                   disabled={testState === 'testing'}
-                  className="btn btn-secondary"
                   style={{ opacity: testState === 'testing' ? 0.6 : 1 }}
                 >
                   {testState === 'testing' ? t.settings.printerTesting : t.settings.printerTest}
-                </button>
-                <button onClick={() => setPrinter(null)} className="btn btn-ghost">
+                </Button>
+                <Button variant="ghost" onClick={() => setPrinter(null)}>
                   {t.settings.printerForget}
-                </button>
+                </Button>
               </div>
               {testState === 'ok' && (
                 <p className="text-xs" style={{ color: 'var(--success)' }}>
@@ -576,14 +587,13 @@ function ThermalPrinterCard() {
               >
                 {t.settings.printerNoneTitle}
               </div>
-              <button
+              <Button variant="primary"
                 onClick={handlePair}
                 disabled={pairState === 'pairing'}
-                className="btn btn-primary"
                 style={{ opacity: pairState === 'pairing' ? 0.6 : 1 }}
               >
                 {pairState === 'pairing' ? t.settings.printerPairing : t.settings.printerPairBtn}
-              </button>
+              </Button>
             </div>
           )}
 
@@ -683,9 +693,9 @@ function DeleteAccountCard() {
       </p>
 
       {!open ? (
-        <button onClick={() => setOpen(true)} className="btn btn-danger">
+        <Button variant="danger" onClick={() => setOpen(true)}>
           {t.settings.deleteSubmit}
-        </button>
+        </Button>
       ) : (
         <form onSubmit={handleDelete} className="space-y-4">
           <div
@@ -774,21 +784,19 @@ function DeleteAccountCard() {
           )}
 
           <div className="flex gap-2">
-            <button
+            <Button variant="danger"
               type="submit"
               disabled={!canSubmit}
-              className="btn btn-danger"
               style={{ opacity: canSubmit ? 1 : 0.5 }}
             >
               {submitting ? t.settings.deleting : t.settings.deleteSubmit}
-            </button>
-            <button
+            </Button>
+            <Button variant="secondary"
               type="button"
               onClick={() => { setOpen(false); setConfirmation(''); setPassword(''); setError(''); }}
-              className="btn btn-secondary"
             >
               {t.common.cancel}
-            </button>
+            </Button>
           </div>
         </form>
       )}

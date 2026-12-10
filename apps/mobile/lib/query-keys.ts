@@ -57,6 +57,7 @@ export const QK = {
   branchTransfers: (direction: string) => ['branch-transfers', 'list', direction] as const,
   branchTransferPages: (direction: string) => ['branch-transfers', 'list', direction, 'pages'] as const,
   branchDestinations: ['branch-transfers', 'destinations'] as const,
+  branchGivenPrices: (toShopId: string) => ['branch-transfers', 'given-prices', toShopId] as const,
   branchBalances: ['branch-transfers', 'balances'] as const,
   branchPayments: ['branch-transfers', 'payments'] as const,
   custodyIssues: ['custody', 'mine', 'issues'] as const,

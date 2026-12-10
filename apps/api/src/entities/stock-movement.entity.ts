@@ -31,6 +31,8 @@ export enum StockMovementReason {
   TRANSFER_IN = 'TRANSFER_IN',
   /** A rejected or cancelled branch transfer puts the goods back on the lot they left. */
   TRANSFER_RETURN_IN = 'TRANSFER_RETURN_IN',
+  /** A rejected or cancelled consignment puts the escrowed goods back on the lot they left. */
+  CONSIGN_ESCROW_RETURN_IN = 'CONSIGN_ESCROW_RETURN_IN',
   // Negative (qty out)
   SALE = 'SALE',
   CONSIGN_OUT = 'CONSIGN_OUT',
@@ -85,6 +87,7 @@ export const POSITIVE_REASONS: ReadonlySet<StockMovementReason> = new Set([
   StockMovementReason.CUSTODY_RETURN_IN,
   StockMovementReason.TRANSFER_IN,
   StockMovementReason.TRANSFER_RETURN_IN,
+  StockMovementReason.CONSIGN_ESCROW_RETURN_IN,
 ]);
 
 export const NOTES_REQUIRED_REASONS: ReadonlySet<StockMovementReason> = new Set([

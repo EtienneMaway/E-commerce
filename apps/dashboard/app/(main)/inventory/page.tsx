@@ -9,6 +9,8 @@ import { useFormatCurrency } from '../../../lib/currency';
 import { DataTable, type Column } from '../../../components/ui/DataTable';
 import { Pagination } from '../../../components/ui/Pagination';
 import { AddPersonalProductDialog } from '../../../components/forms/AddPersonalProductDialog';
+import { RegisterChoiceDialog } from '../../../components/forms/RegisterChoiceDialog';
+import { RestockDialog } from '../../../components/forms/RestockDialog';
 import { ReceiveFromSupplierDialog } from '../../../components/forms/ReceiveFromSupplierDialog';
 import { CreateSizedProductDialog } from '../../../components/forms/CreateSizedProductDialog';
 import {
@@ -27,6 +29,7 @@ import { useT } from '../../../lib/i18n';
 import { useShopScope } from '../../../hooks/use-shop-scope';
 import { usePermissions } from '../../../lib/permissions';
 import { Fragment, useEffect, useState } from 'react';
+import { Button } from '../../../components/ui/Button';
 
 interface RowVariant {
   variantId: string;
@@ -60,6 +63,8 @@ interface Row {
   variants?: RowVariant[];
   /** Sellable pieces per branch — only sent under "All branches". */
   shopBreakdown?: { shopId: string; available: number }[];
+  /** Pieces taken off the shelf for gives / branch sends still waiting for an answer. */
+  pendingOut?: number;
 }
 
 /**
@@ -90,7 +95,9 @@ export default function InventoryPage() {
   const { canWrite, isAllShops } = useShopScope();
   const { can } = usePermissions();
   const formatCurrency = useFormatCurrency();
+  const [choiceOpen, setChoiceOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [restockOpen, setRestockOpen] = useState(false);
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [sizedOpen, setSizedOpen] = useState(false);
   const [stockGroup, setStockGroup] = useState<GroupStockTarget | null>(null);
@@ -143,6 +150,16 @@ export default function InventoryPage() {
               {r.totalAvailable} pcs
               {r.piecesPerCarton ? ` · 1 ctn = ${r.piecesPerCarton} pcs` : ''}
             </div>
+            {r.pendingOut ? (
+              <Link
+                href="/pending-out"
+                title={t.pendingOut.pendingOutTooltip}
+                className="inline-block text-[11px] font-semibold mt-1 px-1.5 py-0.5 rounded"
+                style={{ background: 'var(--warning-light)', color: 'var(--warning)' }}
+              >
+                {t.pendingOut.pendingOutChip(r.pendingOut)}
+              </Link>
+            ) : null}
             {isAllShops && <BranchStock rows={r.shopBreakdown} />}
           </div>
         );
@@ -234,7 +251,18 @@ export default function InventoryPage() {
 
   return (
     <div>
-      <AddPersonalProductDialog open={addOpen} onClose={() => setAddOpen(false)} />
+      <RegisterChoiceDialog
+        open={choiceOpen}
+        onClose={() => setChoiceOpen(false)}
+        onNewProduct={() => { setChoiceOpen(false); setAddOpen(true); }}
+        onRestock={() => { setChoiceOpen(false); setRestockOpen(true); }}
+      />
+      <AddPersonalProductDialog
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        onSwitchToRestock={() => { setAddOpen(false); setRestockOpen(true); }}
+      />
+      <RestockDialog open={restockOpen} onClose={() => setRestockOpen(false)} />
       <ReceiveFromSupplierDialog open={receiveOpen} onClose={() => setReceiveOpen(false)} />
       <CreateSizedProductDialog
         open={sizedOpen}
@@ -258,25 +286,25 @@ export default function InventoryPage() {
         </div>
         <div className="flex gap-2 flex-shrink-0 flex-wrap">
           {can('inventory.add_personal') && (
-            <button onClick={() => setAddOpen(true)} className="btn btn-primary"
+            <Button variant="primary" onClick={() => setChoiceOpen(true)}
               disabled={!canWrite}
               title={isAllShops ? t.shops.allShopsNotice : undefined}>
               {t.inventory.addProduct}
-            </button>
+            </Button>
           )}
           {can('inventory.receive') && (
-            <button onClick={() => setReceiveOpen(true)} className="btn btn-secondary"
+            <Button variant="secondary" onClick={() => setReceiveOpen(true)}
               disabled={!canWrite}
               title={isAllShops ? t.shops.allShopsNotice : undefined}>
               {t.inventory.receiveFromSupplier}
-            </button>
+            </Button>
           )}
           {can('products.manage') && (
-            <button onClick={() => setSizedOpen(true)} className="btn btn-secondary"
+            <Button variant="secondary" onClick={() => setSizedOpen(true)}
               disabled={!canWrite}
               title={isAllShops ? t.shops.allShopsNotice : undefined}>
               {t.sizedProducts.createBtn}
-            </button>
+            </Button>
           )}
         </div>
       </div>
@@ -385,7 +413,7 @@ function SizedProductsSection({
                 <Fragment key={g.groupId}>
                   <tr className="border-t" style={{ borderColor: 'var(--border)' }}>
                     <td className="px-4 py-3">
-                      <button
+                      <Button variant="plain"
                         onClick={() => setExpanded(isOpen ? null : g.groupId ?? null)}
                         className="flex items-center gap-2 font-semibold"
                         style={{ color: 'var(--foreground)' }}
@@ -404,7 +432,7 @@ function SizedProductsSection({
                         <span className="text-xs font-normal" style={{ color: 'var(--muted)' }}>
                           · {variants.length} {t.sizedProducts.expandHint}
                         </span>
-                      </button>
+                      </Button>
                     </td>
                     <td className="px-4 py-3" style={{ color: 'var(--muted)' }}>
                       {g.category ?? '—'}
@@ -440,7 +468,7 @@ function SizedProductsSection({
                     <td className="px-4 py-3">
                       <div className="flex gap-1.5 justify-end flex-wrap">
                         {unrestricted && (
-                        <button
+                        <Button variant="ghost"
                           onClick={() =>
                             setPriceGroup({
                               id: g.groupId!,
@@ -455,14 +483,13 @@ function SizedProductsSection({
                               })),
                             })
                           }
-                          className="btn btn-ghost"
                           style={{ padding: '0.25rem 0.6rem', fontSize: '0.8rem' }}
                         >
                           {t.sizedProducts.editPricesBtn}
-                        </button>
+                        </Button>
                         )}
                         {can('inventory.adjust') && (
-                        <button
+                        <Button variant="ghost"
                           onClick={() =>
                             setAdjustGroup({
                               id: g.groupId!,
@@ -474,14 +501,13 @@ function SizedProductsSection({
                               })),
                             })
                           }
-                          className="btn btn-ghost"
                           style={{ padding: '0.25rem 0.6rem', fontSize: '0.8rem' }}
                         >
                           {t.sizedProducts.adjustBtn}
-                        </button>
+                        </Button>
                         )}
                         {can('inventory.add_personal') && (
-                        <button
+                        <Button variant="secondary"
                           onClick={() =>
                             onAddStock({
                               id: g.groupId!,
@@ -493,11 +519,10 @@ function SizedProductsSection({
                               })),
                             })
                           }
-                          className="btn btn-secondary"
                           style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem' }}
                         >
                           {t.sizedProducts.addStockBtn}
-                        </button>
+                        </Button>
                         )}
                       </div>
                     </td>

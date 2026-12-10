@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import { Button } from './Button';
 
 export type ToastVariant = 'success' | 'error' | 'info';
 
@@ -134,15 +135,14 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number
           </p>
         )}
       </div>
-      <button
+      <Button variant="icon" size="sm"
         type="button"
         onClick={() => onDismiss(item.id)}
-        className="shrink-0 text-xs opacity-60 hover:opacity-100"
-        style={{ color: 'var(--foreground)' }}
+        className="shrink-0"
         aria-label="Dismiss"
       >
         ✕
-      </button>
+      </Button>
     </div>
   );
 }

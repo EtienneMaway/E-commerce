@@ -16,8 +16,10 @@ import {
   Repository,
 } from 'typeorm';
 import Decimal from 'decimal.js';
+import type { EntityManager } from 'typeorm';
 import {
   ConsignmentItem,
+  ConsignmentLotDraw,
   ConsignmentRequest,
   ConsignmentStatus,
   ConsignmentTeamMember,
@@ -39,6 +41,16 @@ import { CurrencyService } from '../currency/currency.service';
 import { CustodyService } from '../custody/custody.service';
 import { ActorContext } from '../common/types/actor-context';
 import { holderScope, readScope, requireShop } from '../common/shop-scope';
+
+/** Last price a product (or one size of it) was given to one recipient at. */
+export interface LastGivenPrice {
+  productName: string;
+  /** Set for one size of a sized product. */
+  variantId: string | null;
+  /** USD per piece. */
+  agreedUnitPrice: string;
+  givenAt: string;
+}
 
 @Injectable()
 export class ConsignmentsService {
@@ -194,9 +206,113 @@ export class ConsignmentsService {
       usdToFcRateSnapshot,
       items: itemEntities,
       teamMembers,
+      stockHeld: true,
     });
 
-    return this.requestRepo.save(request);
+    // Escrow: the goods leave the shelf now, not when the recipient confirms,
+    // so the same pieces can't be sold or given again while this is pending.
+    // One transaction — if any line is short (e.g. sold since the check above),
+    // nothing is taken and nothing is saved.
+    return this.dataSource.transaction(async (manager) => {
+      const saved = await manager.save(ConsignmentRequest, request);
+      for (const item of saved.items) {
+        const lots = await manager.find(InventoryEntry, {
+          where: this.stockWhere(
+            { ...holderScope(ctx), custodianId: giveFrom },
+            { productName: item.productName, variantId: item.variantId },
+          ),
+          order: { createdAt: 'ASC' },
+          lock: { mode: 'pessimistic_write' },
+        });
+        const sorted = [
+          ...lots.filter((e) => e.source === InventorySource.SUPPLIER),
+          ...lots.filter((e) => e.source === InventorySource.PERSONAL),
+        ].filter((e) => e.quantityRemaining > 0);
+        const available = sorted.reduce((n, e) => n + e.quantityRemaining, 0);
+        if (available < item.quantity) {
+          throw new BadRequestException(
+            `Insufficient stock for "${item.productName}". Available: ${available}, requested: ${item.quantity}`,
+          );
+        }
+
+        let needed = item.quantity;
+        let cost = new Decimal(0);
+        for (const lot of sorted) {
+          if (needed === 0) break;
+          const take = Math.min(needed, lot.quantityRemaining);
+          const before = lot.quantityRemaining;
+          lot.quantityRemaining = before - take;
+          await manager.save(InventoryEntry, lot);
+          await this.stockMovements.record(manager, {
+            ownerId: lot.ownerId,
+            entry: lot,
+            reason: StockMovementReason.CONSIGN_OUT,
+            qty: take,
+            qtyBefore: before,
+            consignmentRequestId: saved.id,
+          });
+          await manager.save(
+            ConsignmentLotDraw,
+            manager.create(ConsignmentLotDraw, {
+              itemId: item.id,
+              inventoryEntryId: lot.id,
+              quantity: take,
+              unitCost: lot.unitCost,
+              source: lot.source,
+            }),
+          );
+          cost = cost.plus(new Decimal(lot.unitCost).mul(take));
+          needed -= take;
+        }
+        // The real weighted cost of what left, not just the first lot's.
+        item.unitCost = cost.div(item.quantity).toFixed(4);
+        await manager.save(ConsignmentItem, item);
+      }
+      return saved;
+    });
+  }
+
+  /** Inside a transaction: lock the give and make sure it is still PENDING (guards confirm/reject/cancel races). */
+  private async lockPending(manager: EntityManager, id: string, action: string): Promise<void> {
+    const locked = await manager.findOne(ConsignmentRequest, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!locked || locked.status !== ConsignmentStatus.PENDING) {
+      throw new BadRequestException(`Cannot ${action} a consignment with status: ${locked?.status ?? 'missing'}`);
+    }
+  }
+
+  /**
+   * Put a held consignment's goods back on the exact lots they left (reject or
+   * cancel of an escrowed give). Gives from before escrow took nothing, so
+   * there is nothing to return.
+   */
+  private async returnEscrow(manager: EntityManager, request: ConsignmentRequest, notes: string): Promise<void> {
+    if (!request.stockHeld) return;
+    const draws = await manager.find(ConsignmentLotDraw, {
+      where: { item: { consignmentRequestId: request.id } },
+      relations: { item: true },
+    });
+    for (const draw of draws) {
+      const lot = await manager.findOne(InventoryEntry, {
+        where: { id: draw.inventoryEntryId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!lot) continue;
+      const before = lot.quantityRemaining;
+      lot.quantityRemaining = before + draw.quantity;
+      await manager.save(InventoryEntry, lot);
+      await this.stockMovements.record(manager, {
+        ownerId: lot.ownerId,
+        entry: lot,
+        reason: StockMovementReason.CONSIGN_ESCROW_RETURN_IN,
+        qty: draw.quantity,
+        qtyBefore: before,
+        consignmentRequestId: request.id,
+        notes,
+      });
+    }
   }
 
   // ─── Debtor: view incoming consignments ────────────────────────────────────
@@ -230,9 +346,47 @@ export class ConsignmentsService {
         ...(ctx.shopId ? { supplierShopId: ctx.shopId } : {}),
         ...(query.status ? { status: query.status } : {}),
       },
-      { debtor: true, items: { actor: true }, teamMembers: true },
+      // supplier: printed notes show who gave the goods (it fell back to the raw id).
+      { supplier: true, debtor: true, items: { actor: true }, teamMembers: true },
       query,
     );
+  }
+
+  /**
+   * The last price each product (and each size of a sized product) was given to
+   * `debtorUserId` at, from this business — this branch, or every branch under
+   * "All branches". The give form defaults to it, so giving the same goods to the
+   * same mini or debtor doesn't mean re-typing the price. Read from the give
+   * history (no separate table): the newest give counts whatever became of it,
+   * the same rule as branch given prices.
+   */
+  async lastPrices(ctx: ActorContext, debtorUserId: string): Promise<LastGivenPrice[]> {
+    const qb = this.requestRepo.manager
+      .createQueryBuilder()
+      .select('DISTINCT ON (i.product_name, i.variant_id) i.product_name', 'productName')
+      .addSelect('i.variant_id', 'variantId')
+      .addSelect('i.agreed_unit_price', 'agreedUnitPrice')
+      .addSelect('r.created_at', 'givenAt')
+      .from('consignment_items', 'i')
+      .innerJoin('consignment_requests', 'r', 'r.id = i.consignment_request_id')
+      .where('r.supplier_org_id = :orgId', { orgId: ctx.orgId })
+      .andWhere('r.debtor_id = :debtorUserId', { debtorUserId })
+      .orderBy('i.product_name')
+      .addOrderBy('i.variant_id')
+      .addOrderBy('r.created_at', 'DESC');
+    if (ctx.shopId) qb.andWhere('r.supplier_shop_id = :shopId', { shopId: ctx.shopId });
+    const rows = await qb.getRawMany<{
+      productName: string;
+      variantId: string | null;
+      agreedUnitPrice: string;
+      givenAt: Date;
+    }>();
+    return rows.map((r) => ({
+      productName: r.productName,
+      variantId: r.variantId,
+      agreedUnitPrice: new Decimal(r.agreedUnitPrice).toFixed(4),
+      givenAt: new Date(r.givenAt).toISOString(),
+    }));
   }
 
   /**
@@ -300,6 +454,7 @@ export class ConsignmentsService {
     }
 
     return this.dataSource.transaction(async (manager) => {
+      await this.lockPending(manager, request.id, 'confirm');
       // Take the goods off the shelf they were promised from. A consignment
       // given out of a custody draws on that custodian's lots; every other one
       // draws on unassigned stock. `IsNull()` is exactly today's behaviour for
@@ -308,53 +463,58 @@ export class ConsignmentsService {
       const custodianFilter = { custodianId: givingCustody?.custodianId ?? IsNull() };
 
       for (const item of request.items) {
-        const stockEntries = await manager.find(InventoryEntry, {
-          where: this.stockWhere(
-            {
-              orgId: request.supplierOrgId!,
-              shopId: request.supplierShopId!,
-              // tenancy-exempt: supplierId names the PERSON whose shelf the
-              // goods leave — the confirming debtor is not that holder.
-              ownerId: request.supplierId,
-              ...custodianFilter,
-            },
-            {
-              productName: item.productName,
-              variantId: item.variantId,
-            },
-          ),
-          order: { createdAt: 'ASC' },
-        });
-
-        const sorted = [
-          ...stockEntries.filter((e) => e.source === InventorySource.SUPPLIER),
-          ...stockEntries.filter((e) => e.source === InventorySource.PERSONAL),
-        ].filter((e) => e.quantityRemaining > 0);
-
-        const totalAvailable = sorted.reduce((sum, e) => sum + e.quantityRemaining, 0);
-        if (totalAvailable < item.quantity) {
-          throw new BadRequestException(
-            `Insufficient stock for "${item.productName}". Available: ${totalAvailable}, requested: ${item.quantity}`,
-          );
-        }
-
-        let remaining = item.quantity;
-        for (const entry of sorted) {
-          if (remaining === 0) break;
-          const deduct = Math.min(entry.quantityRemaining, remaining);
-          const qtyBeforeDeduct = entry.quantityRemaining;
-          entry.quantityRemaining -= deduct;
-          remaining -= deduct;
-          await manager.save(InventoryEntry, entry);
-
-          await this.stockMovements.record(manager, {
-            ownerId: request.supplierId,
-            entry,
-            reason: StockMovementReason.CONSIGN_OUT,
-            qty: deduct,
-            qtyBefore: qtyBeforeDeduct,
-            consignmentRequestId: request.id,
+        // Escrowed gives already took the goods off the shelf at give time —
+        // confirming only books them to the recipient. Older gives (no escrow)
+        // are deducted here, exactly as before.
+        if (!request.stockHeld) {
+          const stockEntries = await manager.find(InventoryEntry, {
+            where: this.stockWhere(
+              {
+                orgId: request.supplierOrgId!,
+                shopId: request.supplierShopId!,
+                // tenancy-exempt: supplierId names the PERSON whose shelf the
+                // goods leave — the confirming debtor is not that holder.
+                ownerId: request.supplierId,
+                ...custodianFilter,
+              },
+              {
+                productName: item.productName,
+                variantId: item.variantId,
+              },
+            ),
+            order: { createdAt: 'ASC' },
           });
+
+          const sorted = [
+            ...stockEntries.filter((e) => e.source === InventorySource.SUPPLIER),
+            ...stockEntries.filter((e) => e.source === InventorySource.PERSONAL),
+          ].filter((e) => e.quantityRemaining > 0);
+
+          const totalAvailable = sorted.reduce((sum, e) => sum + e.quantityRemaining, 0);
+          if (totalAvailable < item.quantity) {
+            throw new BadRequestException(
+              `Insufficient stock for "${item.productName}". Available: ${totalAvailable}, requested: ${item.quantity}`,
+            );
+          }
+
+          let remaining = item.quantity;
+          for (const entry of sorted) {
+            if (remaining === 0) break;
+            const deduct = Math.min(entry.quantityRemaining, remaining);
+            const qtyBeforeDeduct = entry.quantityRemaining;
+            entry.quantityRemaining -= deduct;
+            remaining -= deduct;
+            await manager.save(InventoryEntry, entry);
+
+            await this.stockMovements.record(manager, {
+              ownerId: request.supplierId,
+              entry,
+              reason: StockMovementReason.CONSIGN_OUT,
+              qty: deduct,
+              qtyBefore: qtyBeforeDeduct,
+              consignmentRequestId: request.id,
+            });
+          }
         }
 
         const creditValue = new Decimal(item.agreedUnitPrice).mul(item.quantity).toFixed(4);
@@ -488,8 +648,12 @@ export class ConsignmentsService {
       throw new BadRequestException(`Cannot reject a consignment with status: ${request.status}`);
     }
 
-    request.status = ConsignmentStatus.REJECTED;
-    return this.requestRepo.save(request);
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockPending(manager, request.id, 'reject');
+      await this.returnEscrow(manager, request, 'Consignment rejected — goods back from escrow');
+      request.status = ConsignmentStatus.REJECTED;
+      return manager.save(ConsignmentRequest, request);
+    });
   }
 
   // ─── Supplier: cancel pending consignment ──────────────────────────────────
@@ -504,8 +668,12 @@ export class ConsignmentsService {
       throw new BadRequestException(`Cannot cancel a consignment with status: ${request.status}`);
     }
 
-    request.status = ConsignmentStatus.CANCELLED;
-    return this.requestRepo.save(request);
+    return this.dataSource.transaction(async (manager) => {
+      await this.lockPending(manager, request.id, 'cancel');
+      await this.returnEscrow(manager, request, 'Consignment cancelled — goods back from escrow');
+      request.status = ConsignmentStatus.CANCELLED;
+      return manager.save(ConsignmentRequest, request);
+    });
   }
 
   // ─── Helpers ───────────────────────────────────────────────────────────────

@@ -11,12 +11,13 @@ import type { MiniExpenseAllowance } from './api';
  * The mini's expense ceiling while offline.
  *
  * Mirrors `MiniSettlementsService.expenseAllowance` on the API: a percentage of
- * the AGREED value of what they have sold this handover cycle, minus what they
- * have already claimed. The difference is the inputs — the frozen snapshot taken
- * when going offline, plus the queue that has built up since.
+ * the mini's PROFIT this handover cycle (what they sold above the price agreed
+ * with the employer), minus what they have already claimed. The difference is
+ * the inputs — the frozen snapshot taken when going offline, plus the queue
+ * that has built up since.
  *
  * Sales made offline count toward the budget straight away, which is the point:
- * a mini who keeps selling keeps earning room to spend, and an expense that
+ * a mini who keeps selling above the agreed price keeps earning room to spend, and an expense that
  * would break the ceiling is refused there and then instead of queueing up to be
  * rejected when the queue finally drains.
  *
@@ -92,6 +93,28 @@ export function computeOfflineAllowance(input: {
     0,
   );
 
+  // Profit of what sold offline: what the buyer paid (FC, as the mini typed it
+  // when present) minus the agreed value owed for those pieces.
+  const rateOf = (productName: string): number =>
+    parseFloat(byName.get(productName)?.usdToFcRateSnapshot ?? '') || fallbackRate;
+  const offlineProfitFc = pendingSales
+    .filter((sale) => !sale.rejectedOffline)
+    .reduce((sum, sale) => {
+      const paidFc = sale.salePriceFc
+        ? (parseFloat(sale.salePriceFc) || 0) * (sale.carton ? sale.carton.cartonQty : sale.qtySold)
+        : (parseFloat(sale.salePrice) || 0) * sale.qtySold * rateOf(sale.productName);
+      const owedFc = agreedFcOf(sale.productName, sale.qtySold, {
+        variantId: sale.variantId,
+        cartonQty: sale.carton?.cartonQty,
+      });
+      return sum + (paidFc - owedFc);
+    }, 0);
+  // Rejections of already-synced sales give back the profit they had added.
+  const rejectedProfitFc = pendingRejections.reduce(
+    (sum, r) => sum + (parseFloat(r.profitUsd ?? '') || 0) * rateOf(r.productName),
+    0,
+  );
+
   const offlineSpentFc = pendingExpenses
     .filter((e) => e.kind === 'mini')
     .reduce((sum, e) => sum + (parseFloat(e.amount) || 0), 0);
@@ -107,10 +130,16 @@ export function computeOfflineAllowance(input: {
   // inventing a figure.
   if (snapshot.pct === null) return null;
 
-  const allowanceFc = (soldFc * (parseFloat(snapshot.pct) || 0)) / 100;
+  const profitFc = Math.max(
+    0,
+    (parseFloat(snapshot.profitFc ?? '') || 0) + offlineProfitFc - rejectedProfitFc,
+  );
+  const allowanceFc = (profitFc * (parseFloat(snapshot.pct) || 0)) / 100;
   return {
     pct: snapshot.pct,
+    basis: 'PROFIT',
     soldFc: soldFc.toFixed(4),
+    profitFc: profitFc.toFixed(4),
     allowanceFc: allowanceFc.toFixed(4),
     spentFc: spentFc.toFixed(4),
     remainingFc: Math.max(0, allowanceFc - spentFc).toFixed(4),

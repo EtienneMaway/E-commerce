@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { usersApi } from '../../lib/api';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 interface UserOption {
   id: string;
@@ -79,14 +80,13 @@ export function UserSearchInput({ label, value, onChange, placeholder }: Props) 
       {value ? (
         <div className="flex items-center gap-2 px-3 py-2 rounded-xl border text-sm" style={{ borderColor: 'var(--border)', background: 'var(--card)' }}>
           <span style={{ color: 'var(--foreground)' }}>@{value.username}</span>
-          <button
+          <Button variant="icon" size="sm"
             type="button"
             onClick={clear}
-            className="ml-auto text-xs"
-            style={{ color: 'var(--muted)' }}
+            className="ml-auto"
           >
             ✕
-          </button>
+          </Button>
         </div>
       ) : (
         <div ref={containerRef} className="relative">
@@ -108,7 +108,7 @@ export function UserSearchInput({ label, value, onChange, placeholder }: Props) 
             >
               {results.map((u) => (
                 <li key={u.id}>
-                  <button
+                  <Button variant="plain"
                     type="button"
                     onMouseDown={() => select(u)}
                     className="w-full px-3 py-2 text-left hover:bg-slate-100 transition-colors"
@@ -120,7 +120,7 @@ export function UserSearchInput({ label, value, onChange, placeholder }: Props) 
                         {[u.email, u.phone].filter(Boolean).join(' · ')}
                       </span>
                     )}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>

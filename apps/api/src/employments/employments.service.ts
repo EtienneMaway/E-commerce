@@ -1,3 +1,4 @@
+import { MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT } from '../common/constants';
 import {
   BadRequestException,
   ConflictException,
@@ -105,6 +106,7 @@ export class EmploymentsService {
       ...(await this.hireScope(ctx, dto.shopId)),
       employeeId: employee.id,
       tier: dto.tier,
+      ...(dto.tier === EmploymentTier.SALES_ONLY ? { expenseAllowancePct: MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT } : {}),
       status: EmploymentStatus.PENDING,
     });
     return this.employmentRepo.save(employment);
@@ -152,6 +154,7 @@ export class EmploymentsService {
       ...(await this.hireScope(ctx, dto.shopId)),
       employeeId: savedUser.id,
       tier: EmploymentTier.SALES_ONLY,
+      expenseAllowancePct: MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT,
       status: EmploymentStatus.PENDING,
     });
     const savedEmployment = await this.employmentRepo.save(employment);
@@ -199,6 +202,7 @@ export class EmploymentsService {
       ...(await this.hireScope(ctx, dto.shopId)),
       employeeId: savedUser.id,
       tier: EmploymentTier.SALES_ONLY,
+      expenseAllowancePct: MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT,
       status: EmploymentStatus.ACTIVE,
       acceptedAt: new Date(),
       monthlyPay: dto.monthlyPay !== undefined ? dto.monthlyPay.toFixed(4) : null,
@@ -476,6 +480,11 @@ export class EmploymentsService {
       }
       await this.assertTierChangeSettled(employment);
       employment.tier = employment.pendingTier;
+      // The allowance means a different thing per tier (a mini: share of their
+      // profit; a full employee: share of the day's sales), so a carried-over
+      // number would be wrong — start from the new tier's default.
+      employment.expenseAllowancePct =
+        employment.tier === EmploymentTier.SALES_ONLY ? MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT : '2.00';
     }
     employment.pendingTier = null;
     return this.employmentRepo.save(employment);

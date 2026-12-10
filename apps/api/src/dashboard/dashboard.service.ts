@@ -188,7 +188,8 @@ export interface DashboardProfitSummary {
   totalCost: string; // Σ unitCost × qty — direct sales only (COGS)
   salesProfit: string; // direct-sales profit in range
   externalProfit: string; // external PAYMENT_IN profit realized in range
-  totalProfit: string; // salesProfit + externalProfit
+  branchProfit: string; // given-price margin realized as other branches paid this one, in range
+  totalProfit: string; // salesProfit + externalProfit + branchProfit
 }
 
 /**
@@ -295,6 +296,7 @@ export class DashboardService {
 
     const salesProfit = new Decimal(sales.totalProfit);
     let externalProfit = new Decimal(0);
+    let branchProfit = new Decimal(0);
 
     // Only fold in external profit for the whole-book view. When narrowed to a
     // product, external payments (not product-attributable) would distort it.
@@ -317,6 +319,18 @@ export class DashboardService {
       externalProfit = new Decimal(extRow?.total ?? 0);
     }
 
+    // Margin on goods given to another branch above their buying price, earned
+    // as that branch pays (like a debtor's payment). Not product-attributable,
+    // and branch payments aren't one actor's work, so whole-book view only.
+    if (!filter.productName && !filter.actorId && ctx.tier !== 'MINI_EMPLOYEE') {
+      const from = sales.dateFrom ? new Date(sales.dateFrom).getTime() : -Infinity;
+      const to = sales.dateTo ? new Date(sales.dateTo).getTime() : Infinity;
+      for (const p of await this.branchTransfers.timedPaymentProfits(ctx.orgId, ctx.shopId ?? null)) {
+        const at = p.at.getTime();
+        if (at >= from && at <= to) branchProfit = branchProfit.plus(p.profitUsd);
+      }
+    }
+
     return {
       period: sales.period,
       dateFrom: sales.dateFrom,
@@ -327,7 +341,8 @@ export class DashboardService {
       totalCost: sales.totalCost,
       salesProfit: salesProfit.toFixed(4),
       externalProfit: externalProfit.toFixed(4),
-      totalProfit: salesProfit.plus(externalProfit).toFixed(4),
+      branchProfit: branchProfit.toFixed(4),
+      totalProfit: salesProfit.plus(externalProfit).plus(branchProfit).toFixed(4),
     };
   }
 
@@ -700,7 +715,7 @@ export class DashboardService {
   private async profitStillInTill(
     ctx: ActorContext,
     timedExpenses: readonly { at: Date; usd: Decimal }[],
-    branchFlows: readonly { at: Date; amountUsd: Decimal; direction: 'in' | 'out' }[],
+    branchFlows: readonly { at: Date; amountUsd: Decimal; direction: 'in' | 'out'; profitUsd: Decimal }[],
   ): Promise<Decimal> {
     const withdrawals = await this.withdrawalRepo.find({
       where: { orgId: ctx.orgId, ...(ctx.shopId ? { shopId: ctx.shopId } : {}) },
@@ -842,8 +857,17 @@ export class DashboardService {
       add(Number(r.seg), cash, cash.mul(contactRate.get(r.contact) ?? 0));
     }
     for (const e of timedExpenses) add(segmentIndex(e.at, takeOutTimes), e.usd.neg(), e.usd.neg());
+    // A payment from another branch brings its share of the given-price margin.
     for (const f of branchFlows) {
-      if (f.direction === 'in') add(segmentIndex(f.at, takeOutTimes), f.amountUsd, new Decimal(0));
+      if (f.direction === 'in') add(segmentIndex(f.at, takeOutTimes), f.amountUsd, f.profitUsd);
+    }
+    // "All branches": payments between branches net out of the cash, so there
+    // are no flows above — but the giving branch's margin is still profit the
+    // business earned (the receiving branch's sales only count sale − given price).
+    if (!ctx.shopId && ctx.tier !== 'MINI_EMPLOYEE') {
+      for (const p of await this.branchTransfers.timedPaymentProfits(ctx.orgId, null)) {
+        add(segmentIndex(p.at, takeOutTimes), new Decimal(0), p.profitUsd);
+      }
     }
 
     return profitInTill(segments, takeOuts.map((t) => t.usd)).profit;

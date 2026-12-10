@@ -27,6 +27,7 @@ import { PersonaBanner } from '../../components/ui/PersonaBanner';
 import { HandoverStatusBanner } from '../../components/ui/HandoverStatusBanner';
 import { usePendingHandover } from '../../hooks/use-pending-handover';
 import { AddPersonalModal } from '../../components/forms/AddPersonalModal';
+import { RestockModal } from '../../components/forms/RestockModal';
 import { ReceiveFromSupplierModal } from '../../components/forms/ReceiveFromSupplierModal';
 import { RecordSaleModal } from '../../components/forms/RecordSaleModal';
 import { EditMiniPriceModal } from '../../components/forms/EditMiniPriceModal';
@@ -39,7 +40,7 @@ import type { ProductSummary } from '@trading-app/types';
 import { showAlert } from '../../lib/alert';
 import { PullRefreshControl } from '../../components/ui/PullRefreshControl';
 
-type Modal = 'none' | 'addPersonal' | 'receiveSupplier' | 'recordSale' | 'editPrice' | 'sellSized';
+type Modal = 'none' | 'addPersonal' | 'restock' | 'receiveSupplier' | 'recordSale' | 'editPrice' | 'sellSized';
 
 interface SaleTarget {
   productName: string;
@@ -287,19 +288,22 @@ export default function InventoryScreen() {
         {
           options: [
             t.common.cancel,
-            t.inventory.addPersonal,
+            t.inventory.newProduct,
+            t.inventory.restock,
             t.inventory.receiveFromSupplier,
           ],
           cancelButtonIndex: 0,
         },
         (idx) => {
           if (idx === 1) setModal('addPersonal');
-          if (idx === 2) setModal('receiveSupplier');
+          if (idx === 2) setModal('restock');
+          if (idx === 3) setModal('receiveSupplier');
         },
       );
     } else {
       showAlert(t.inventory.addStockTitle, t.inventory.addStockMessage, [
-        { text: t.inventory.addPersonal, onPress: () => setModal('addPersonal') },
+        { text: t.inventory.newProduct, onPress: () => setModal('addPersonal') },
+        { text: t.inventory.restock, onPress: () => setModal('restock') },
         { text: t.inventory.receiveFromSupplier, onPress: () => setModal('receiveSupplier') },
         { text: t.common.cancel, style: 'cancel' },
       ], { tone: 'primary', icon: 'plus' });
@@ -444,7 +448,12 @@ export default function InventoryScreen() {
       )}
 
       {/* Modals */}
-      <AddPersonalModal visible={modal === 'addPersonal'} onClose={() => setModal('none')} />
+      <AddPersonalModal
+        visible={modal === 'addPersonal'}
+        onClose={() => setModal('none')}
+        onSwitchToRestock={() => setModal('restock')}
+      />
+      <RestockModal visible={modal === 'restock'} onClose={() => setModal('none')} />
       <ReceiveFromSupplierModal
         visible={modal === 'receiveSupplier'}
         onClose={() => setModal('none')}

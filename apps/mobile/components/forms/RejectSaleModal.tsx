@@ -33,6 +33,8 @@ export interface RejectTarget {
   variantId?: string | null;
   variantLabel?: string | null;
   qtySold: number;
+  /** Profit of the sale, USD (server rows) — the offline expense limit gives it back. */
+  profitUsd?: string | null;
 }
 
 interface Props {
@@ -83,6 +85,7 @@ export function RejectSaleModal({ target, onClose }: Props) {
       target.qtySold,
       reason.trim() || undefined,
       target.variantId,
+      target.profitUsd,
     );
     onClose();
     showAlert(t.sales.rejectQueued, '');

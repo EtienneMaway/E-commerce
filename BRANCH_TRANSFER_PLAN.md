@@ -35,7 +35,7 @@ consignment (including to other businesses and to minis) is unchanged.
 | Parties | Two **people** (supplier user → debtor user) | Two **branches** of one business |
 | Stock on send | Stays on sender's shelf until confirm | **Leaves into escrow at once** |
 | Reject | No stock effect | Stock **returns** to the sender's lots |
-| Receiver's cost basis | Agreed price (sender's profit baked in) | Sender's **unit cost carried over** (no internal profit, see Q1) |
+| Receiver's cost basis | Agreed price (sender's profit baked in) | The **given price** per piece, remembered per branch and product (see §10). Until a price is changed, the sender's unit cost (§8 Q1, as amended) |
 | Debt ledger | `DebtorCredit` ↔ `SupplierDebt`, keyed on users | **Inter-branch balance**, keyed on shops |
 | Who acts | Debtor owner | Owner or the branch's custodian, on **both** ends |
 
@@ -57,7 +57,7 @@ debt pages honest.
 | `sent_by_id`, `received_by_id` | person keys (owner or custodian) |
 | `from_custody_id`, `to_custody_id` | the custody it left / landed in, null when it went off/onto the unassigned shelf |
 | `note`, `rejection_reason` | |
-| `total_value` decimal(14,4) | sum of the lines, at cost |
+| `total_value` decimal(14,4) | Σ quantity × given price (§10). Transfers sent before 2026-12-09 were valued at cost |
 | `sent_at`, `answered_at`, timestamps | |
 
 ### 3.2 `branch_transfer_items`
@@ -66,7 +66,8 @@ needs to know exactly which shelf rows to give back on a reject:
 
 - `branch_transfer_items`: `transfer_id`, `product_name` (lowercased, rule 6),
   `variant_id`, `group_id`, `quantity`,
-  `unit_cost` (weighted average of the draws), `pieces_per_carton`.
+  `unit_cost` (weighted average of the draws: A's cost, kept for escrow and margin),
+  `given_price` (what B owes per piece; migration 045, null on older lines), `pieces_per_carton`.
 - `branch_transfer_lot_draws`: `item_id`, `inventory_entry_id` (A's lot),
   `quantity`, `unit_cost`, `source` (SUPPLIER/PERSONAL).
 
@@ -99,7 +100,9 @@ draws. Nothing is created at B until accept. This means:
 All of these are online only. Each runs in one DB transaction (rule 4).
 
 ### 4.1 Send: `POST /branch-transfers`
-`{ toShopId, items: [{ productName, variantId?, quantity }], note? }`
+`{ toShopId, items: [{ productName, variantId?, quantity, givenPrice? }], note? }`
+- `givenPrice` (USD per piece, owner only) sets a new given price for the product. When it's
+  left out, the server uses the last price given to B, or the buying price the first time (§10).
 - The acting branch is A (from `X-Shop-Id`). Refused under the `all` scope (existing rule).
 - Actor must be the owner, or the custodian of A's OPEN custody.
 - Stock is drawn from: the custodian's own volume when the custodian sends; the unassigned
@@ -112,14 +115,15 @@ All of these are online only. Each runs in one DB transaction (rule 4).
 No body. **All or nothing**: B either receives every line in full or rejects the whole transfer (§8 Q2). There is no partial receipt and nothing goes missing in transit.
 - Actor must be the owner, or the custodian of **B's** OPEN custody, acting at B.
 - For each line, one new lot is created at B:
-  - `unit_cost` is carried from the draws, so B's margins stay true;
+  - `unit_cost` is the line's given price (older lines without one: the draw's cost), so B's
+    margins are measured against what B owes;
   - `source` mirrors the draw, so rule 2 still applies at B;
   - `supplier_debt_id` is null, because A's debt to an outside supplier stays with A;
   - `custodian_id` is set to B's custodian when the custodian received it, so the goods sit in their volume and count in their next handover (§8 Q4). When the owner receives, the goods go on the unassigned shelf.
 - If B has no `product_prices` row for the product, A's selling price is copied, so the
   product is sellable straight away. If B has no product group or variant for a sized
   product, it is created by name/label.
-- `branch_balances` is upserted: `+ total_value` (Σ quantity × unit_cost).
+- `branch_balances` is upserted: `+ total_value` (Σ quantity × given price).
 
 ### 4.3 Reject: `PATCH /branch-transfers/:id/reject`
 `{ reason }`. B's owner or custodian. Every draw is restored to its original lot
@@ -138,15 +142,19 @@ A's owner or custodian, only while `IN_TRANSIT`. It has the same effect as a rej
 
 ## 5. Money and cash
 
-- **Value = cost.** Moving stock inside one business creates no profit. A's
-  `totalProfit` is unaffected by a transfer, and B's profit on a later sale is
-  `sale − carried unit_cost`. This is correct for the business as a whole.
+- **Value = given price** (superseded 2026-12-09; it was "value = cost, no internal
+  profit"). B owes A the given price per piece. B's profit on a later sale is
+  `sale − given price`. A's margin (`given price − cost`) becomes A's profit **when B pays**,
+  in proportion, the same as a debtor's payment. Across the business, the two add up to
+  `sale − original cost`. Details in §10.
 - **Cash position per branch** (`dashboard.service.getCashPosition`) gains two terms:
   ```
   availableBusinessCash += branchPaymentsInCash − branchPaymentsOutCash
   ```
-  Neither term goes into profit, so expense caps (`availableProfitCash`) don't move.
-  Under **All branches** the two terms cancel. Exclude both to keep the org figure clean.
+  An incoming payment brings its share of the given-price margin into A's profit in the till
+  (and so A's expense cap). An outgoing payment is a take-out at B, like a withdrawal.
+  Under **All branches** the two cash terms cancel, so both are excluded, but the margin is
+  still added as profit, with no cash.
 - **Currency:** the exchange rate is per business (migration 037), so both branches share one rate.
   An FC payment gives `amount_usd = amount / systemRate`. A USD payment follows the cash model
   (FC drained at the Current Market Rate, booked at System Rate), same as expenses and withdrawals.
@@ -192,7 +200,8 @@ A's owner or custodian, only while `IN_TRANSIT`. It has the same effect as a rej
 
 ## 8. Decisions (settled 2026-11-11)
 
-1. **Value of the debt = cost.** B owes A the carried unit cost. There is no internal profit and no transfer price.
+1. ~~**Value of the debt = cost.** B owes A the carried unit cost. There is no internal profit and no transfer price.~~
+   **Amended 2026-12-09:** B owes A a remembered **given price**, and A earns the margin as B pays. See §10.
 2. **Receive all or reject all.** There is no partial receipt and no lost-in-transit.
 3. **Branch without a custodian:** only the owner can send or receive there.
 4. **Custody on arrival:** goods received by B's custodian land in their custody
@@ -233,3 +242,57 @@ A's owner or custodian, only while `IN_TRANSIT`. It has the same effect as a rej
   mode. Nothing touches the offline queue.
 - **Custody handovers** now seal `branch_paid_out_fc` / `branch_received_fc`
   (migration 042). The owner's handover breakdown and both custodian screens show them.
+
+## 10. Given prices (2026-12-09)
+
+Asked for by the owner. Sending the same products to the same branch again and again shouldn't
+mean setting a price each time. This reverses §8 Q1.
+
+**Decisions (owner, 2026-12-09)**
+1. B owes A a **given price** per piece, not the cost.
+2. It is remembered **per receiving branch**, with **one price per product**. A sized product
+   has one price for the whole product, not one per size.
+3. The price used on **every** send becomes the next default for that branch, whether or not
+   it was changed. The first send to a branch defaults to the buying price, i.e. the old behaviour.
+4. A's margin counts as A's **profit when B pays**, like a debtor's payment.
+
+**Judgement calls (implementation)**
+- Only the **owner** can set a new given price. A custodian sends at the remembered one,
+  the same rule as changing restock prices.
+- A rejected or cancelled transfer still updates the remembered price. It was the price
+  used at send time.
+- "All branches" adds the margin as profit (the cash nets out), so the business total matches
+  the sum of its branches.
+
+**Data (migration 045)**
+- `branch_given_prices` (`org_id`, `from_shop_id`, `to_shop_id`, `product_name`, `unit_price`,
+  timestamps). Unique per (org, from, to, product). The shop links are composite with `org_id`,
+  like `branch_balances`. Overwritten on every send.
+- `branch_transfer_items.given_price`, nullable. Null means a line from before this change,
+  valued at `unit_cost`, so existing balances and history don't change.
+
+**API**
+- `POST /branch-transfers` takes optional `items[].givenPrice`. Every line of one product must
+  carry the same price. A zero or invalid price gets a 400, and a custodian setting one gets a 403.
+- `GET /branch-transfers/given-prices?toShopId=`: the remembered prices, for the send form.
+- `BranchTransfersService.marginRates` gives, per (creditor, debtor) pair,
+  Σ(given − cost)·qty ÷ Σ given·qty over **received** transfers, clamped to [0, 1].
+  `timedCashFlows()` puts `profitUsd = amount × rate` on incoming payments.
+  `timedPaymentProfits()` feeds "All branches" and `getProfitSummary.branchProfit`, which only
+  applies with no product or actor filter.
+
+**Clients**
+- Dashboard `SendTransferDialog` and `GivenPriceField`; mobile `SendBranchTransferModal`.
+  Each product card shows the last given price (or "first time: buying price"), with an
+  owner-only **Change price** toggle: a new price, old vs new per piece and for the amount
+  sent, a warning when it's below the buying price, and the total B will owe.
+- Prices reset when the destination changes. The dashboard enters prices in the display
+  currency (FC converted at the System Rate). Mobile enters FC.
+- The transfer detail shows the given price per piece (older lines show the cost).
+
+**QA (2026-12-09)**: live API check, 32/32 (scratchpad `qa-given-prices.mjs`, second API on
+:3099, a throwaway owner registered each run). It covered the first send at cost, a raise to 12
+that the next send reused, refused prices, B's lot costs, the debt (220), and B paying 110,
+which brought A exactly 10 profit (total, in the till, and under All branches). A reject put
+the goods back. Not yet run: the custodian refusal, browser QA, device QA on Android and iOS.
+

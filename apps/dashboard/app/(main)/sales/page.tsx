@@ -24,6 +24,7 @@ import { generateReceiptId, type ReceiptData } from '../../../lib/thermal-receip
 import { getErrorMessage } from '../../../lib/utils';
 import { useShopScope } from '../../../hooks/use-shop-scope';
 import { personHandle } from '../../../lib/person';
+import { Button } from '../../../components/ui/Button';
 
 type Period = '7d' | '30d' | '90d' | 'all' | 'custom';
 
@@ -137,13 +138,19 @@ export default function SalesPage() {
     onError: (err) => alert(getErrorMessage(err)),
   });
 
-  const { data: productsData } = useQuery<{ productName: string; piecesPerCarton: number | null }[]>({
+  const { data: productsData } = useQuery<{ productName: string; piecesPerCarton: number | null; variants?: { label: string; piecesPerCarton: number }[] }[]>({
     queryKey: QK.inventoryProducts,
     queryFn: () => inventoryApi.listProducts(),
     enabled: can('inventory.view'),
     staleTime: 60_000,
   });
   const ppcMap = new Map((productsData ?? []).map((p) => [p.productName, p.piecesPerCarton]));
+  // Sized products: each size has its own carton count, keyed "product|size".
+  const sizePpc = new Map(
+    (productsData ?? []).flatMap((p) => (p.variants ?? []).map((v) => [`${p.productName}|${v.label}`, v.piecesPerCarton] as const)),
+  );
+  const ppcFor = (r: { productName: string; variantLabel: string | null }): number | null =>
+    (r.variantLabel ? sizePpc.get(`${r.productName}|${r.variantLabel}`) : ppcMap.get(r.productName)) ?? null;
   /** Sized rows print as "product · size" — two sizes of one product would
    *  otherwise reprint as two identical lines. */
   const receiptName = (r: Row): string =>
@@ -257,28 +264,24 @@ export default function SalesPage() {
       header: '',
       render: (r) => (
         <div className="flex gap-1.5 justify-end">
-          <button
+          <Button variant="secondary" size="sm"
             onClick={() => setPrintRow(r)}
-            className="btn btn-secondary"
-            style={{ fontSize: '12px', padding: '5px 12px' }}
             title={t.print.printBtn}
           >
             🖨️
-          </button>
+          </Button>
           {/* Rejecting is the mirror of recording, so it rides on the same
               permission — and a sale already rejected has no button at all. */}
           {status === 'active' && can('sales.record') && (
-            <button
+            <Button variant="danger" size="sm"
               onClick={() => {
                 setRejectRow(r);
                 setRejectReason('');
               }}
-              className="btn btn-danger"
-              style={{ fontSize: '12px', padding: '5px 12px' }}
               title={t.sales.rejectBtn}
             >
               ⛔
-            </button>
+            </Button>
           )}
         </div>
       ),
@@ -335,10 +338,10 @@ export default function SalesPage() {
         open={!!printRow}
         onClose={() => setPrintRow(null)}
         buildHtml={(fmt) => saleReceiptHtml({
-          items: printRow ? [{ productName: receiptName(printRow), qtySold: printRow.qtySold, salePrice: printRow.salePrice, piecesPerCarton: ppcMap.get(printRow.productName) ?? null }] : [],
+          items: printRow ? [{ productName: printRow.productName, sizeLabel: printRow.variantLabel, qtySold: printRow.qtySold, salePrice: printRow.salePrice, piecesPerCarton: ppcFor(printRow) }] : [],
           date: printRow?.date ?? '',
           formatCurrency: fmt,
-          t: { title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
         })}
         buildReceiptData={(rate): ReceiptData => {
           // Convert the stored USD sale into FC for the thermal receipt. The
@@ -352,7 +355,7 @@ export default function SalesPage() {
           }
           const unitUsd = parseFloat(printRow.salePrice);
           const unitFc = unitUsd * r;
-          const ppc = ppcMap.get(printRow.productName) ?? null;
+          const ppc = ppcFor(printRow);
           return {
             items: [{
               productName: receiptName(printRow),
@@ -405,11 +408,10 @@ export default function SalesPage() {
               onChange={(e) => setRejectReason(e.target.value)}
             />
             <div className="flex gap-2 justify-end">
-              <button className="btn btn-ghost" onClick={() => setRejectRow(null)}>
+              <Button variant="ghost" onClick={() => setRejectRow(null)}>
                 {t.sales.rejectCancel}
-              </button>
-              <button
-                className="btn btn-danger"
+              </Button>
+              <Button variant="danger"
                 disabled={rejectMutation.isPending}
                 onClick={() =>
                   rejectMutation.mutate({
@@ -419,7 +421,7 @@ export default function SalesPage() {
                 }
               >
                 {t.sales.rejectConfirm}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -439,9 +441,9 @@ export default function SalesPage() {
           <div className="flex gap-2 mt-3 flex-wrap items-center">
             <div className="flex gap-1.5">
               {PERIODS.map((p) => (
-                <button key={p.value} onClick={() => setPeriod(p.value)} className={`pill${period === p.value ? ' active' : ''}`}>
+                <Button variant="pill" active={period === p.value} key={p.value} onClick={() => setPeriod(p.value)}>
                   {p.label}
-                </button>
+                </Button>
               ))}
             </div>
             {period === 'custom' && (
@@ -470,18 +472,16 @@ export default function SalesPage() {
             {/* Live vs rejected. Rejected sales are kept for good; they are
                 simply excluded from every figure above. */}
             <div className="flex gap-1.5">
-              <button
+              <Button variant="pill" active={status === 'active'}
                 onClick={() => setStatus('active')}
-                className={`pill${status === 'active' ? ' active' : ''}`}
               >
                 {t.sales.viewActive}
-              </button>
-              <button
+              </Button>
+              <Button variant="pill" active={status === 'rejected'}
                 onClick={() => setStatus('rejected')}
-                className={`pill${status === 'rejected' ? ' active' : ''}`}
               >
                 {t.sales.viewRejected}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

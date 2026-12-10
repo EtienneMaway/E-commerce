@@ -103,9 +103,9 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
           <div style={{ overflowX: 'auto' }}>
           <table className="w-full text-sm" style={{ minWidth: '560px' }}>
             <thead>
-              <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+              <tr className="data-table-head-row">
                 {[t.suppliers.colProduct, t.suppliers.colCost, t.suppliers.colSellingPrice, t.suppliers.colRemainingTotal, t.suppliers.colAdded].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+                  <th key={h} className="data-table-head-cell">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -114,7 +114,7 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
                 <tr><td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--muted)' }}>{t.suppliers.noProducts}</td></tr>
               ) : (
                 d.productsReceived.map((row, i) => (
-                  <tr key={row.id} style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}>
+                  <tr key={row.id} className="data-table-row" style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium" style={{ color: 'var(--foreground)' }}>
@@ -145,9 +145,9 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
           <div style={{ overflowX: 'auto' }}>
           <table className="w-full text-sm" style={{ minWidth: '560px' }}>
             <thead>
-              <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+              <tr className="data-table-head-row">
                 {[t.suppliers.colDate, t.suppliers.colAmountPaid, t.suppliers.colNote, t.suppliers.colPaymentStatus, t.suppliers.colBalanceAfter].map((h) => (
-                  <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+                  <th key={h} className="data-table-head-cell">{h}</th>
                 ))}
               </tr>
             </thead>
@@ -156,7 +156,7 @@ export default function SupplierDetailPage({ params }: { params: Promise<{ id: s
                 <tr><td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--muted)' }}>{t.suppliers.noPayments}</td></tr>
               ) : (
                 d.payments.map((row, i) => (
-                  <tr key={row.id} style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}>
+                  <tr key={row.id} className="data-table-row" style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}>
                     <td className="px-4 py-3 text-xs" style={{ color: 'var(--muted)' }}>{formatDate(row.date)}</td>
                     <td className="px-4 py-3 font-semibold" style={{ color: 'var(--foreground)' }}>{formatCurrency(row.amount)}</td>
                     <td className="px-4 py-3" style={{ color: 'var(--muted)' }}>{row.note ?? '—'}</td>

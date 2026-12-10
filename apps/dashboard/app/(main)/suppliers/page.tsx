@@ -12,6 +12,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { PaySupplierDialog } from '../../../components/forms/PaySupplierDialog';
 import { useT } from '../../../lib/i18n';
 import { usePermissions } from '../../../lib/permissions';
+import { Button } from '../../../components/ui/Button';
 
 interface Row {
   supplierUserId: string;
@@ -87,13 +88,11 @@ export default function SuppliersPage() {
       render: (r) => (
         <div className="flex items-center gap-2">
           {parseFloat(r.outstandingBalance) > 0 && can('suppliers.pay') && (
-            <button
+            <Button variant="primary" size="sm"
               onClick={() => setPayTarget({ id: r.supplierUserId, username: r.supplierUsername, outstanding: r.outstandingBalance })}
-              className="btn btn-primary"
-              style={{ fontSize: '12px', padding: '5px 12px' }}
             >
               {t.suppliers.payBtn}
-            </button>
+            </Button>
           )}
           <Link href={`/suppliers/${r.supplierUserId}`} className="text-sm font-medium hover:underline" style={{ color: 'var(--primary)' }}>
             {t.common.viewArrow}

@@ -2,7 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDecimal,
   IsInt,
+  IsNumber,
   IsOptional,
+  Max,
+  Min,
   IsPositive,
   IsString,
   MinLength,
@@ -44,4 +47,28 @@ export class AddPersonalDto {
   @IsOptional()
   @Type(() => Number)
   piecesPerCarton?: number;
+
+  @ApiPropertyOptional({ example: 20, description: 'Markup % used to price this product (remembered for restocks)' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(1000)
+  @IsOptional()
+  @Type(() => Number)
+  markupPercent?: number;
+
+  @ApiPropertyOptional({ example: 5, description: 'Tax % used to price this product' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(1000)
+  @IsOptional()
+  @Type(() => Number)
+  taxPercent?: number;
+
+  @ApiPropertyOptional({ example: 3, description: 'Transport % used to price this product' })
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0)
+  @Max(1000)
+  @IsOptional()
+  @Type(() => Number)
+  transportPercent?: number;
 }

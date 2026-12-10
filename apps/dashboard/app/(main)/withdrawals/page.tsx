@@ -18,6 +18,7 @@ import { KpiCard } from '../../../components/ui/KpiCard';
 import { Pagination } from '../../../components/ui/Pagination';
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { useOwnerOnlyPage } from '../../../hooks/use-owner-only';
+import { Button } from '../../../components/ui/Button';
 
 interface CashPosition {
   totalCashReceived: string;
@@ -272,15 +273,14 @@ export default function WithdrawalsPage() {
                 <label className={labelCls} style={{ ...labelStyle, marginBottom: 0 }}>
                   {t.withdrawals.amount}
                 </label>
-                <button
+                <Button variant="link"
                   type="button"
                   onClick={fillMax}
-                  className="text-xs font-semibold uppercase tracking-wide"
-                  style={{ color: 'var(--primary)' }}
+                  className="uppercase text-xs"
                   disabled={!cp || cashUsd <= 0}
                 >
                   {t.withdrawals.max}
-                </button>
+                </Button>
               </div>
               <div className="flex gap-2">
                 <input
@@ -338,13 +338,13 @@ export default function WithdrawalsPage() {
             {error && (
               <div className="text-xs" style={{ color: 'var(--danger)' }}>{error}</div>
             )}
-            <button
+            <Button variant="primary"
               type="submit"
-              className="btn btn-primary w-full"
+              className="w-full"
               disabled={createMutation.isPending || availableLoading}
             >
               {createMutation.isPending ? t.withdrawals.submitting : t.withdrawals.submit}
-            </button>
+            </Button>
           </form>
         </div>
 
@@ -411,7 +411,7 @@ export default function WithdrawalsPage() {
                       </td>
                       <td className="data-table-cell text-right">
                         {row.id === latestId && (
-                          <button
+                          <Button variant="link"
                             onClick={async () => {
                               const ok = await confirmDialog({
                                 title: t.withdrawals.delete,
@@ -421,12 +421,12 @@ export default function WithdrawalsPage() {
                               });
                               if (ok) deleteMutation.mutate(row.id);
                             }}
-                            className="text-xs font-semibold"
-                            style={{ color: 'var(--danger)' }}
+                            className="text-xs"
+                            tone="danger"
                             disabled={deleteMutation.isPending}
                           >
                             {t.withdrawals.delete}
-                          </button>
+                          </Button>
                         )}
                       </td>
                     </tr>

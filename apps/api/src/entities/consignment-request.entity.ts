@@ -34,6 +34,15 @@ export class ConsignmentRequest {
   @Column({ type: 'varchar', nullable: true })
   note: string | null;
 
+  @ApiProperty({
+    example: true,
+    description:
+      'True when the goods left the giver\'s shelf at give time and wait in escrow until the recipient ' +
+      'answers. False on gives made before escrow existed — those are deducted when confirmed.',
+  })
+  @Column({ name: 'stock_held', type: 'boolean', default: false })
+  stockHeld: boolean;
+
   @ApiPropertyOptional({ example: '2024-01-15T10:30:00.000Z' })
   @Column({ name: 'confirmed_at', type: 'timestamp', nullable: true })
   confirmedAt: Date | null;

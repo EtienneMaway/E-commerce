@@ -9,6 +9,7 @@ import { getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
 import type { GroupStockTarget } from './AddGroupStockDialog';
+import { Button } from '../ui/Button';
 
 // Same category list simple products use (AddPersonalProductDialog).
 const CATEGORIES = [
@@ -182,15 +183,14 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
           <h2 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>
             {t.sizedProducts.createTitle}
           </h2>
-          <button
+          <Button variant="icon"
             onClick={() => {
               reset();
               onClose();
             }}
-            style={{ color: 'var(--muted)' }}
           >
             ✕
-          </button>
+          </Button>
         </div>
 
         <div className="overflow-y-auto flex-1 px-6 py-4 space-y-4">
@@ -220,7 +220,7 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
                     {t.addProduct.suggestionsTitle}
                   </div>
                   {matchingGroups.map((g) => (
-                    <button
+                    <Button variant="plain"
                       type="button"
                       key={g.groupId}
                       onMouseDown={(e) => {
@@ -234,7 +234,7 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
                       <div className="text-xs" style={{ color: 'var(--muted)' }}>
                         {g.category ?? '—'} · {(g.variants ?? []).length} {t.sizedProducts.expandHint}
                       </div>
-                    </button>
+                    </Button>
                   ))}
                 </div>
               )}
@@ -362,27 +362,26 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
                       />
                     </div>
                     {sizes.length > 1 && (
-                      <button
+                      <Button variant="link"
                         type="button"
                         onClick={() => setSizes((prev) => prev.filter((_, idx) => idx !== i))}
-                        className="text-xs pb-2.5"
-                        style={{ color: 'var(--danger)' }}
+                        className="text-xs"
+                        tone="danger"
                       >
                         ✕
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
               ))}
             </div>
-            <button
+            <Button variant="link"
               type="button"
               onClick={() => setSizes((prev) => [...prev, { ...EMPTY_SIZE }])}
-              className="mt-2 text-sm font-medium"
-              style={{ color: 'var(--primary)' }}
+              className="mt-2 text-sm"
             >
               {t.sizedProducts.addSizeBtn}
-            </button>
+            </Button>
           </div>
 
           {/* Carton math preview */}
@@ -438,16 +437,16 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
         </div>
 
         <div className="px-6 py-4 border-t flex gap-2" style={{ borderColor: 'var(--border)' }}>
-          <button
+          <Button variant="secondary"
             onClick={() => {
               reset();
               onClose();
             }}
-            className="btn btn-secondary flex-1"
+            className="flex-1"
           >
             {t.common.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={() => {
               setError(null);
               // Typed name matches an existing sized product → restock it instead
@@ -463,14 +462,14 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
               mutation.mutate();
             }}
             disabled={mutation.isPending || (!exactMatch && !canSubmit)}
-            className="btn btn-primary flex-1"
+            className="flex-1"
           >
             {exactMatch
               ? t.sizedProducts.restockBtn
               : mutation.isPending
                 ? t.sizedProducts.createSubmitting
                 : t.sizedProducts.createSubmit}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

@@ -8,6 +8,7 @@ import { getErrorMessage } from '../../../lib/utils';
 import { useFormatCurrency } from '../../../lib/currency';
 import { useToast } from '../../../components/ui/Toast';
 import { useT } from '../../../lib/i18n';
+import { Button } from '../../../components/ui/Button';
 
 interface Props {
   /** A balance where the current branch is the debtor. */
@@ -98,22 +99,16 @@ export default function PayBranchDialog({ balance, isOwner, onClose }: Props) {
             </label>
             <div className="flex gap-1">
               {(['FC', 'USD'] as const).map((c) => (
-                <button
+                <Button variant="pill" active={currency === c}
                   key={c}
                   type="button"
                   onClick={() => {
                     setCurrency(c);
                     setAmount('');
                   }}
-                  className="px-4 py-1.5 text-sm rounded-lg"
-                  style={
-                    currency === c
-                      ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                      : { color: 'var(--muted)' }
-                  }
                 >
                   {c}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -124,14 +119,14 @@ export default function PayBranchDialog({ balance, isOwner, onClose }: Props) {
                 {t.branchTransfers.payAmount} ({currency})
               </label>
               {maxInCurrency !== null && maxInCurrency > 0 && (
-                <button
+                <Button variant="plain"
                   type="button"
                   onClick={() => setAmount(currency === 'USD' ? balance.outstanding : String(maxInCurrency))}
                   className="text-xs font-bold px-2 py-0.5 rounded-md"
                   style={{ background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }}
                 >
                   Max
-                </button>
+                </Button>
               )}
             </div>
             <input
@@ -171,12 +166,12 @@ export default function PayBranchDialog({ balance, isOwner, onClose }: Props) {
           )}
 
           <div className="flex gap-2 pt-1">
-            <button onClick={onClose} className="btn btn-secondary flex-1">
+            <Button variant="secondary" onClick={onClose} className="flex-1">
               {t.common.cancel}
-            </button>
-            <button onClick={submit} disabled={pay.isPending} className="btn btn-primary flex-1">
+            </Button>
+            <Button variant="primary" onClick={submit} disabled={pay.isPending} className="flex-1">
               {pay.isPending ? t.branchTransfers.paying : t.branchTransfers.paySubmit}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

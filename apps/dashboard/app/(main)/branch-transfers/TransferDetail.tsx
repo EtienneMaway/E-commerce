@@ -10,6 +10,8 @@ import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { useToast } from '../../../components/ui/Toast';
 import { useT } from '../../../lib/i18n';
 import { TransferStatusPill } from './StatusPills';
+import { splitCartons } from '../../../lib/transfer-pick';
+import { Button } from '../../../components/ui/Button';
 
 interface Props {
   transfer: BranchTransfer;
@@ -79,11 +81,35 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
   });
   const busy = receive.isPending || reject.isPending || cancel.isPending;
 
+  /** Whole transfer as "4 ctn + 3 pcs (115 pcs)" — each line split by its own carton size. */
+  const transferQty = (): string => {
+    let cartons = 0;
+    let loose = 0;
+    let total = 0;
+    for (const i of transfer.items) {
+      total += i.quantity;
+      const ppc = i.piecesPerCarton ?? 0;
+      if (ppc > 0) {
+        cartons += Math.floor(i.quantity / ppc);
+        loose += i.quantity % ppc;
+      } else loose += i.quantity;
+    }
+    const b = t.branchTransfers;
+    return cartons > 0 ? `${b.ctnPcs(cartons, loose)} (${b.pcsTotal(total)})` : b.pcsTotal(total);
+  };
+
   const onReceive = async (): Promise<void> => {
     const ok = await confirm({
       title: t.branchTransfers.receiveConfirmTitle,
-      description: t.branchTransfers.receiveConfirmBody(fmt(transfer.totalValue), transfer.fromShop.name),
+      description: t.branchTransfers.receiveConfirmLead,
+      highlights: [
+        { label: t.confirm.fieldQuantity, value: transferQty() },
+        { label: t.confirm.fieldOwedTo, value: transfer.fromShop.name },
+        { label: t.confirm.fieldAmount, value: fmt(transfer.totalValue), emphasis: true },
+      ],
+      warning: t.branchTransfers.receiveConfirmWarning,
       confirmLabel: t.branchTransfers.receiveAll,
+      variant: 'success',
     });
     if (ok) receive.mutate();
   };
@@ -91,6 +117,11 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
     const ok = await confirm({
       title: t.branchTransfers.cancelConfirmTitle,
       description: t.branchTransfers.cancelConfirmBody,
+      highlights: [
+        { label: t.confirm.fieldTo, value: transfer.toShop.name },
+        { label: t.confirm.fieldQuantity, value: transferQty() },
+        { label: t.confirm.fieldValue, value: fmt(transfer.totalValue), emphasis: true },
+      ],
       confirmLabel: t.branchTransfers.cancelTransfer,
       variant: 'danger',
     });
@@ -137,28 +168,42 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
           </p>
         )}
 
-        <div className="card overflow-x-auto mb-4">
-          <table className="data-table w-full">
+        <div className="data-table-wrap overflow-x-auto mb-4">
+          <table className="w-full">
             <thead>
-              <tr>
-                <th>{t.branchTransfers.product}</th>
-                <th className="text-right">{t.branchTransfers.quantity}</th>
-                <th className="text-right">{t.branchTransfers.colUnitCost}</th>
-                <th className="text-right">{t.branchTransfers.colLineValue}</th>
+              <tr className="data-table-head-row">
+                <th className="data-table-head-cell">{t.branchTransfers.product}</th>
+                <th className="data-table-head-cell text-right">{t.branchTransfers.quantity}</th>
+                <th className="data-table-head-cell text-right">{t.branchTransfers.colUnitCost}</th>
+                <th className="data-table-head-cell text-right">{t.branchTransfers.colLineValue}</th>
               </tr>
             </thead>
             <tbody>
-              {transfer.items.map((i) => (
-                <tr key={i.id}>
-                  <td>
-                    {i.productName}
-                    {i.variantLabel && <span style={{ color: 'var(--muted)' }}> — {i.variantLabel}</span>}
-                  </td>
-                  <td className="text-right tabular-nums">{i.quantity}</td>
-                  <td className="text-right tabular-nums">{fmt(i.unitCost)}</td>
-                  <td className="text-right tabular-nums">{fmt(String(Number(i.unitCost) * i.quantity))}</td>
-                </tr>
-              ))}
+              {transfer.items.map((i, k) => {
+                // Cartons + loose pieces where the product has a carton size —
+                // a bare piece count hides how many boxes are on the way.
+                const split = splitCartons(i.quantity, i.piecesPerCarton ?? 0);
+                return (
+                  <tr key={i.id} className="data-table-row" style={{ background: k % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}>
+                    <td className="data-table-cell capitalize">
+                      {i.productName}
+                      {i.variantLabel && <span style={{ color: 'var(--muted)' }}> — {i.variantLabel}</span>}
+                    </td>
+                    <td className="data-table-cell text-right tabular-nums">
+                      {split && split.cartons > 0 ? (
+                        <>
+                          <span className="font-medium">{t.branchTransfers.ctnPcs(split.cartons, split.rest)}</span>
+                          <div className="text-[11px]" style={{ color: 'var(--muted)' }}>{t.branchTransfers.pcsTotal(i.quantity)}</div>
+                        </>
+                      ) : (
+                        t.branchTransfers.pcsTotal(i.quantity)
+                      )}
+                    </td>
+                    <td className="data-table-cell text-right tabular-nums">{fmt(i.givenPrice ?? i.unitCost)}</td>
+                    <td className="data-table-cell text-right tabular-nums">{fmt(String(Number(i.givenPrice ?? i.unitCost) * i.quantity))}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -196,38 +241,37 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
         )}
 
         <div className="flex gap-2 flex-wrap">
-          <button onClick={onClose} className="btn btn-secondary" disabled={busy}>
+          <Button variant="secondary" onClick={onClose} disabled={busy}>
             {t.common.close}
-          </button>
+          </Button>
           <div className="flex-1" />
           {isReceiver && !rejecting && (
             <>
-              <button className="btn btn-danger" disabled={busy} onClick={() => setRejecting(true)}>
+              <Button variant="danger" disabled={busy} onClick={() => setRejecting(true)}>
                 {t.branchTransfers.reject}
-              </button>
-              <button className="btn btn-primary" disabled={busy} onClick={onReceive}>
+              </Button>
+              <Button variant="primary" disabled={busy} onClick={onReceive}>
                 {t.branchTransfers.receiveAll}
-              </button>
+              </Button>
             </>
           )}
           {isReceiver && rejecting && (
             <>
-              <button className="btn btn-ghost" disabled={busy} onClick={() => setRejecting(false)}>
+              <Button variant="ghost" disabled={busy} onClick={() => setRejecting(false)}>
                 {t.common.cancel}
-              </button>
-              <button
-                className="btn btn-danger"
+              </Button>
+              <Button variant="danger"
                 disabled={busy || reason.trim().length === 0}
                 onClick={() => reject.mutate()}
               >
                 {t.branchTransfers.rejectSubmit}
-              </button>
+              </Button>
             </>
           )}
           {isSender && (
-            <button className="btn btn-danger" disabled={busy} onClick={onCancel}>
+            <Button variant="danger" disabled={busy} onClick={onCancel}>
               {t.branchTransfers.cancelTransfer}
-            </button>
+            </Button>
           )}
         </div>
       </div>

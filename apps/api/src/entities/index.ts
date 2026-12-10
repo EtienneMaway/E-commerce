@@ -9,6 +9,7 @@ export { Payment, PaymentDirection, PaymentStatus } from './payment.entity';
 export { SaleTransaction, SaleApprovalStatus } from './sale-transaction.entity';
 export { ConsignmentRequest, ConsignmentStatus } from './consignment-request.entity';
 export { ConsignmentItem } from './consignment-item.entity';
+export { ConsignmentLotDraw } from './consignment-lot-draw.entity';
 export { ConsignmentTeamMember } from './consignment-team-member.entity';
 export { ExchangeRate } from './exchange-rate.entity';
 export { ExternalContact, ExternalContactRole } from './external-contact.entity';
@@ -58,6 +59,7 @@ export { BranchTransfer, BranchTransferStatus } from './branch-transfer.entity';
 export { BranchTransferItem } from './branch-transfer-item.entity';
 export { BranchTransferLotDraw } from './branch-transfer-lot-draw.entity';
 export { BranchBalance } from './branch-balance.entity';
+export { BranchGivenPrice } from './branch-given-price.entity';
 export {
   BranchPayment,
   BranchPaymentStatus,

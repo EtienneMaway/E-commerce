@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ALL_SHOPS, useShopStore } from '../../store/shop.store';
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 /**
  * Which branch the dashboard is looking at.
@@ -61,7 +62,7 @@ export function ShopSwitcher() {
 
   return (
     <div ref={ref} className="relative">
-      <button
+      <Button variant="plain"
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm"
         style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
@@ -77,7 +78,7 @@ export function ShopSwitcher() {
         <span style={{ color: 'var(--muted)' }} aria-hidden>
           ▾
         </span>
-      </button>
+      </Button>
 
       {open && (
         <div
@@ -91,7 +92,7 @@ export function ShopSwitcher() {
                 {t.shops.business}
               </div>
               {organizations.map((o) => (
-                <button
+                <Button variant="plain"
                   key={o.id}
                   onClick={() => chooseOrg(o.id)}
                   className="w-full text-left px-2 py-1.5 rounded-lg text-sm"
@@ -104,13 +105,13 @@ export function ShopSwitcher() {
                   }}
                 >
                   {o.name}
-                </button>
+                </Button>
               ))}
             </div>
           )}
 
           {active.map((s) => (
-            <button
+            <Button variant="plain"
               key={s.id}
               role="option"
               aria-selected={shopId === s.id}
@@ -128,12 +129,12 @@ export function ShopSwitcher() {
                   {t.shops.defaultBranch}
                 </span>
               )}
-            </button>
+            </Button>
           ))}
 
           {/* Reading across branches is an owner's view; the API refuses every
               write under it, and the UI disables those controls to match. */}
-          <button
+          <Button variant="plain"
             role="option"
             aria-selected={shopId === ALL_SHOPS}
             onClick={() => choose(ALL_SHOPS)}
@@ -149,7 +150,7 @@ export function ShopSwitcher() {
             <span className="ml-2 text-xs" style={{ color: 'var(--muted)' }}>
               {t.shops.readOnly}
             </span>
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -184,8 +185,7 @@ export function AllShopsBanner() {
     >
       <span>{t.shops.allShopsNotice}</span>
       {back && (
-        <button
-          className="btn btn-secondary"
+        <Button variant="secondary"
           style={{ padding: '0.25rem 0.75rem' }}
           onClick={() => {
             setShop(back.id);
@@ -193,7 +193,7 @@ export function AllShopsBanner() {
           }}
         >
           {t.shops.pickBranch(back.name)}
-        </button>
+        </Button>
       )}
     </div>
   );

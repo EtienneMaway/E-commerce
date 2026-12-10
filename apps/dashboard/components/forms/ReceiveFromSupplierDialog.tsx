@@ -7,6 +7,7 @@ import { useToast } from '../ui/Toast';
 import { formatDate, getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 interface ConsignmentItem {
   id: string;
@@ -91,7 +92,7 @@ export function ReceiveFromSupplierDialog({ open, onClose }: Props) {
               {t.receiveFromSupplier.sub}
             </p>
           </div>
-          <button onClick={onClose} style={{ color: 'var(--muted)' }}>✕</button>
+          <Button variant="icon" onClick={onClose}>✕</Button>
         </div>
 
         {/* Body */}
@@ -125,7 +126,7 @@ export function ReceiveFromSupplierDialog({ open, onClose }: Props) {
 
         {/* Footer */}
         <div className="px-6 py-4 border-t" style={{ borderColor: 'var(--border)' }}>
-          <button onClick={onClose} className="btn btn-secondary w-full">{t.common.close}</button>
+          <Button variant="secondary" onClick={onClose} className="w-full">{t.common.close}</Button>
         </div>
       </div>
     </div>
@@ -195,13 +196,13 @@ function ConsignmentCard({
       {error && <p className="text-xs mb-2" style={{ color: 'var(--danger)' }}>{error}</p>}
 
       {/* Confirm button */}
-      <button
+      <Button variant="success"
         onClick={onConfirm}
         disabled={isPending}
-        className="btn btn-success w-full"
+        className="w-full"
       >
         {isPending ? confirmingLabel : confirmLabel(consignment.items.length)}
-      </button>
+      </Button>
     </div>
   );
 }

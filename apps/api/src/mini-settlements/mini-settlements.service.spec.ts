@@ -1,8 +1,10 @@
 import { MiniSettlementsService } from './mini-settlements.service';
 import {
   DebtorCredit,
+  Expense,
   InventoryEntry,
   InventorySource,
+  MiniExpense,
   MiniSettlementStatus,
   MiniTeamMember,
   Payment,
@@ -28,6 +30,8 @@ describe('MiniSettlementsService.approve', () => {
     personalLot: Record<string, unknown> | null = null,
     cycleConsignments: unknown[] = [],
     pendingTeam: Record<string, unknown>[] = [],
+    claimedExpenses: Record<string, unknown>[] = [],
+    basis: 'SOLD' | 'PROFIT' = 'PROFIT',
   ) {
     const credit = {
       id: 'credit-1',
@@ -75,6 +79,7 @@ describe('MiniSettlementsService.approve', () => {
       }),
       find: jest.fn(async (Entity: unknown, opts: { where?: { source?: InventorySource } }) => {
         if (Entity === MiniTeamMember) return pendingTeam;
+        if (Entity === MiniExpense) return claimedExpenses;
         const src = opts?.where?.source;
         if (src === InventorySource.CONSIGNED_IN) return [miniInEntry];
         if (src === InventorySource.CONSIGNED_OUT) return [ownerOutEntry];
@@ -97,6 +102,7 @@ describe('MiniSettlementsService.approve', () => {
       miniId: MINI,
       status: MiniSettlementStatus.PENDING,
       cashAmount: '480.0000',
+      expenseAllowanceBasis: basis,
       note: null as string | null,
       paymentId: null as string | null,
       approvedAt: null as Date | null,
@@ -391,6 +397,24 @@ describe('MiniSettlementsService.approve', () => {
     await service.approve(ctx, 'settle-1');
     const teamRows = (manager.create as jest.Mock).mock.calls.filter((c) => c[0] === MiniTeamMember);
     expect(teamRows).toHaveLength(0);
+  });
+
+  const EXPENSE = { id: 'me-1', miniId: MINI, amount: '5000.0000', category: 'TRANSPORT', description: null };
+  const bookedExpenses = (manager: { save: jest.Mock }): unknown[] =>
+    manager.save.mock.calls.filter((c: unknown[]) => c[0] === Expense);
+
+  it("current rule: a mini's expenses come out of their profit — nothing books as the owner's expense", async () => {
+    const { service, manager, savedPayments } = build(null, [], [], [EXPENSE], 'PROFIT');
+    await service.approve(ctx, 'settle-1');
+    expect(bookedExpenses(manager as never)).toHaveLength(0);
+    // The full agreed value is booked as the mini's payment.
+    expect(savedPayments[0].amount).toBe('480.0000');
+  });
+
+  it("handovers from before the change keep the old rule: expenses book as the owner's expenses", async () => {
+    const { service, manager } = build(null, [], [], [EXPENSE], 'SOLD');
+    await service.approve(ctx, 'settle-1');
+    expect(bookedExpenses(manager as never)).toHaveLength(1);
   });
 });
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '../../../lib/i18n';
-import type { PickProduct } from '../../../lib/transfer-pick';
+import { hasCartons, maxCartons, splitCartons, type PickProduct } from '../../../lib/transfer-pick';
+import { Button } from '../../../components/ui/Button';
 
 const PAGE_SIZE = 10;
 
@@ -82,9 +83,9 @@ export default function ProductPickerPopup({ catalog, loading, selected, onDone,
             <h3 className="text-base font-bold" style={{ color: 'var(--foreground)' }}>
               {b.pickerTitle}
             </h3>
-            <button type="button" className="btn btn-ghost text-xs" onClick={onClose} aria-label={t.common.cancel}>
+            <Button variant="ghost" type="button" className="text-xs" onClick={onClose} aria-label={t.common.cancel}>
               ✕
-            </button>
+            </Button>
           </div>
           <input
             ref={searchRef}
@@ -101,9 +102,9 @@ export default function ProductPickerPopup({ catalog, loading, selected, onDone,
               {filtered.length > 0 ? b.showing(start + 1, start + slice.length, filtered.length) : ''}
             </span>
             {slice.length > 0 && (
-              <button type="button" className="font-semibold" style={{ color: 'var(--primary)' }} onClick={togglePage}>
+              <Button variant="link" type="button" onClick={togglePage}>
                 {allOnPage ? b.unselectPage : b.selectPage}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -142,9 +143,7 @@ export default function ProductPickerPopup({ catalog, loading, selected, onDone,
                       </span>
                     )}
                   </span>
-                  <span className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
-                    {b.availPieces(p.available)}
-                  </span>
+                  <Availability p={p} t={t} />
                 </label>
               );
             })
@@ -152,30 +151,59 @@ export default function ProductPickerPopup({ catalog, loading, selected, onDone,
         </div>
 
         <div className="p-4 flex items-center gap-2">
-          <button
+          <Button variant="secondary"
             type="button"
-            className="btn btn-secondary text-xs px-3"
+            className="text-xs px-3"
             disabled={current <= 1}
             onClick={() => setPage(current - 1)}
           >
             ← {b.prevPage}
-          </button>
+          </Button>
           <span className="text-xs tabular-nums px-1" style={{ color: 'var(--muted)' }}>
             {b.pageOf(current, pages)}
           </span>
-          <button
+          <Button variant="secondary"
             type="button"
-            className="btn btn-secondary text-xs px-3"
+            className="text-xs px-3"
             disabled={current >= pages}
             onClick={() => setPage(current + 1)}
           >
             {b.nextPage} →
-          </button>
-          <button type="button" className="btn btn-primary ml-auto" onClick={() => onDone([...draft])}>
+          </Button>
+          <Button variant="primary" type="button" className="ml-auto" onClick={() => onDone([...draft])}>
             {b.pickerDone(draft.size)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
   );
 }
+
+/**
+ * Stock in the unit people count in: cartons + loose pieces when the product
+ * has a carton size (pieces alone hide how many boxes that is). Sized products
+ * have a different carton per size, so they show pieces and how many complete
+ * cartons (all sizes together) the stock makes.
+ */
+function Availability({ p, t }: { p: PickProduct; t: ReturnType<typeof useT> }) {
+  const b = t.branchTransfers;
+  const split = p.kind === 'simple' ? splitCartons(p.available, p.piecesPerCarton) : null;
+  return (
+    <span className="text-xs tabular-nums text-right shrink-0" style={{ color: 'var(--muted)' }}>
+      {split && split.cartons > 0 ? (
+        <>
+          <span className="font-semibold" style={{ color: 'var(--foreground)' }}>{b.ctnPcs(split.cartons, split.rest)}</span>
+          {' '}({b.pcsTotal(p.available)})
+        </>
+      ) : p.kind === 'group' && hasCartons(p) ? (
+        <>
+          {b.pcsTotal(p.available)} ·{' '}
+          <span className="font-semibold" style={{ color: 'var(--foreground)' }}>{b.fullCartons(maxCartons(p))}</span>
+        </>
+      ) : (
+        b.availPieces(p.available)
+      )}
+    </span>
+  );
+}
+

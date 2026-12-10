@@ -35,6 +35,9 @@ export const NAV_SERVICE: Record<string, string | string[] | null> = {
   // Owner (custody.manage) or the branch's person in charge (custody.hold). The
   // API re-checks that the custody is at the branch being acted on.
   '/branch-transfers': ['custody.manage', 'custody.hold'],
+  // Goods held in escrow: pending gives (consignments.send) and branch sends
+  // in transit (custody). Each section on the page is gated the same way.
+  '/pending-out': ['consignments.send', 'custody.manage', 'custody.hold'],
   '/my-salary': null,
   // Longest-prefix wins, so the business page is gated while /settings itself
   // stays open — it carries the account's own language, theme and password.

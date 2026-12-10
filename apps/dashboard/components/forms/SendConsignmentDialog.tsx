@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { consignmentsApi, currencyApi, inventoryApi } from '../../lib/api';
 import { QK } from '../../lib/query-keys';
@@ -8,6 +8,8 @@ import { getErrorMessage } from '../../lib/utils';
 import { UserSearchInput } from '../ui/UserSearchInput';
 import { useToast } from '../ui/Toast';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
+import { Switch } from '../ui/Switch';
 
 type EntryCurrency = 'USD' | 'FC';
 
@@ -78,6 +80,15 @@ interface ItemRow {
   // per-carton price the mini owes; `quantity` holds the number of cartons.
   groupId: string | null;
   groupVariants: ProductVariant[] | null;
+  /**
+   * The price this row starts at, USD — per piece, or per carton for a
+   * whole-carton row: the last price given to this recipient, else the selling
+   * price. Applied as-is unless "Change price" is on.
+   */
+  baseUsd: string | null;
+  /** True when baseUsd came from a previous give to this recipient. */
+  remembered: boolean;
+  changePrice: boolean;
 }
 
 /** Full cartons assemblable from a group's per-size stock. */
@@ -112,6 +123,9 @@ const EMPTY_ITEM: ItemRow = {
   piecesPerCarton: null,
   groupId: null,
   groupVariants: null,
+  baseUsd: null,
+  remembered: false,
+  changePrice: false,
 };
 
 /** Compute total pieces from cartons + optional extra loose pieces */
@@ -139,6 +153,44 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
     staleTime: 60_000,
     enabled: open,
   });
+
+  // Last prices given to this recipient (mini or debtor) — each product row
+  // starts there instead of at the selling price.
+  const { data: lastPrices } = useQuery({
+    queryKey: QK.consignmentLastPrices(debtor?.id ?? ''),
+    queryFn: () => consignmentsApi.lastPrices(debtor!.id),
+    enabled: open && !!debtor,
+    staleTime: 30_000,
+  });
+  const lastPriceOf = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of lastPrices ?? []) m.set(`${r.productName}|${r.variantId ?? ''}`, r.agreedUnitPrice);
+    return m;
+  }, [lastPrices]);
+
+  /**
+   * USD starting price for a product given to this recipient: their last price,
+   * else the selling price (first give). Whole-carton rows: the carton price,
+   * rebuilt from each size's last price × its pieces per carton.
+   */
+  const startPriceOf = useCallback(
+    (p: { productName: string; sellingPrice: string; isGroup?: boolean; groupVariants?: ProductVariant[] | null; cartonSellingPrice?: string | null }): { usd: string; remembered: boolean } => {
+      if (p.isGroup) {
+        const sizes = (p.groupVariants ?? []).filter((v) => v.piecesPerCarton > 0);
+        const last = sizes.map((v) => lastPriceOf.get(`${p.productName}|${v.variantId}`));
+        if (sizes.length > 0 && last.every((x) => x !== undefined)) {
+          const carton = sizes.reduce((sum, v, k) => sum + parseFloat(last[k]!) * v.piecesPerCarton, 0);
+          return { usd: carton.toFixed(4), remembered: true };
+        }
+        const combined = (p.groupVariants ?? []).reduce((sum, v) => sum + parseFloat(v.sellingPrice) * v.piecesPerCarton, 0);
+        const usd = p.cartonSellingPrice && parseFloat(p.cartonSellingPrice) > 0 ? p.cartonSellingPrice : combined.toFixed(4);
+        return { usd, remembered: false };
+      }
+      const last = lastPriceOf.get(`${p.productName}|`);
+      return last !== undefined ? { usd: last, remembered: true } : { usd: p.sellingPrice, remembered: false };
+    },
+    [lastPriceOf],
+  );
 
   const { data: rateData } = useQuery({
     queryKey: QK.exchangeRate,
@@ -268,15 +320,8 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
         // Whole-carton (sized) product: give all sizes together. cartonPrice
         // holds the per-carton price the mini owes (default = the group's carton
         // price, else the combined size value).
+        const start = startPriceOf(p);
         if (p.isGroup) {
-          const combinedUsd = (p.groupVariants ?? []).reduce(
-            (s, v) => s + parseFloat(v.sellingPrice) * v.piecesPerCarton,
-            0,
-          );
-          const defaultCartonUsd =
-            p.cartonSellingPrice && parseFloat(p.cartonSellingPrice) > 0
-              ? p.cartonSellingPrice
-              : combinedUsd.toFixed(4);
           return {
             ...row,
             productName: p.productName,
@@ -285,19 +330,21 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
             groupId: p.groupId ?? null,
             groupVariants: p.groupVariants ?? null,
             quantity: '',
-            cartonPrice: fromUsd(defaultCartonUsd),
+            cartonPrice: fromUsd(start.usd),
             agreedUnitPrice: '',
             unitCost: '',
             piecesPerCarton: null,
             priceMode: 'manual',
+            baseUsd: start.usd,
+            remembered: start.remembered,
+            changePrice: false,
           };
         }
         // Backend values are USD; convert to active currency for editing.
+        // Starts at the last price given to this recipient (else the selling
+        // price); "Change price" opens the manual / % editors.
         const unitCost = fromUsd(p.unitCost);
-        const agreedUnitPrice =
-          row.priceMode === 'pct' && parseFloat(unitCost) > 0
-            ? (parseFloat(unitCost) * (1 + row.markupPct / 100)).toFixed(4)
-            : fromUsd(p.sellingPrice);
+        const agreedUnitPrice = fromUsd(start.usd);
         const ppc = p.piecesPerCarton;
         const cartonPrice = deriveCartonPrice(agreedUnitPrice, ppc);
         return {
@@ -311,11 +358,58 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
           agreedUnitPrice,
           cartonPrice,
           piecesPerCarton: ppc,
+          priceMode: 'manual',
+          baseUsd: start.usd,
+          remembered: start.remembered,
+          changePrice: false,
         };
       })
     );
     setFocusedItemIndex(null);
   };
+
+  /** Back to the starting price (switching "Change price" off). */
+  const applyBase = (row: ItemRow, baseUsd: string): ItemRow =>
+    row.groupId
+      ? { ...row, cartonPrice: fromUsd(baseUsd) }
+      : {
+          ...row,
+          priceMode: 'manual',
+          agreedUnitPrice: fromUsd(baseUsd),
+          cartonPrice: deriveCartonPrice(fromUsd(baseUsd), row.piecesPerCarton),
+        };
+
+  const toggleChangePrice = (i: number) =>
+    setItems((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== i) return row;
+        if (!row.changePrice) return { ...row, changePrice: true };
+        const back = row.baseUsd ? applyBase(row, row.baseUsd) : row;
+        return { ...back, changePrice: false };
+      }),
+    );
+
+  // The recipient's last prices arrive after products may already be picked
+  // (or the recipient changes): re-start untouched rows from them.
+  useEffect(() => {
+    setItems((prev) =>
+      prev.map((row) => {
+        if (row.changePrice || !row.baseUsd) return row;
+        const summary = (products as ProductSummary[] | undefined)?.find((p) => p.productName === row.productName);
+        if (!summary) return row;
+        const start = startPriceOf({
+          productName: summary.productName,
+          sellingPrice: summary.latestSellingPrice,
+          isGroup: !!row.groupId,
+          groupVariants: row.groupVariants,
+          cartonSellingPrice: summary.cartonSellingPrice ?? null,
+        });
+        if (start.usd === row.baseUsd && start.remembered === row.remembered) return row;
+        return { ...applyBase(row, start.usd), baseUsd: start.usd, remembered: start.remembered };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-run only when the recipient's prices change
+  }, [lastPriceOf]);
 
   const setGroupCartonPrice = (i: number) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setItems((prev) => prev.map((row, idx) => (idx === i ? { ...row, cartonPrice: e.target.value } : row)));
@@ -473,7 +567,8 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
       qc.invalidateQueries({ queryKey: QK.consignmentsIncoming });
       qc.invalidateQueries({ queryKey: ['mini-settlements'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: QK.inventoryProducts });
+      // Giving takes the goods off the shelf now (escrow), so every stock view is stale.
+      qc.invalidateQueries({ queryKey: ['inventory'] });
 
       setDebtor(fixedDebtor ?? null);
       setNote('');
@@ -562,7 +657,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
       <div className="w-full max-w-lg rounded-2xl p-6 shadow-xl overflow-y-auto" style={{ background: 'var(--card)', maxHeight: '90vh' }}>
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{heading ?? t.sendConsignment.title}</h2>
-          <button onClick={onClose} style={{ color: 'var(--muted)' }}>✕</button>
+          <Button variant="icon" onClick={onClose}>✕</Button>
         </div>
 
         <div className="space-y-4">
@@ -573,20 +668,13 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
             </span>
             <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
               {(['USD', 'FC'] as const).map((c) => (
-                <button
+                <Button variant="pill" active={entryCurrency === c}
                   key={c}
                   type="button"
                   onClick={() => switchCurrency(c)}
-                  className="px-3 py-1.5 text-xs font-semibold transition-colors"
-                  style={{
-                    background: entryCurrency === c ? (c === 'FC' ? 'var(--warning)' : 'var(--primary)') : 'var(--surface)',
-                    color: entryCurrency === c ? '#fff' : 'var(--foreground)',
-                    opacity: c === 'FC' && !canUseFC ? 0.4 : 1,
-                    cursor: c === 'FC' && !canUseFC ? 'not-allowed' : 'pointer',
-                  }}
                 >
                   {c === 'USD' ? '$ USD' : 'FC'}
-                </button>
+                </Button>
               ))}
             </div>
             {isFC && systemRate && (
@@ -622,9 +710,9 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-medium" style={{ color: 'var(--muted)' }}>{t.sendConsignment.items}</label>
-              <button type="button" onClick={addItem} className="text-xs font-medium" style={{ color: 'var(--primary)' }}>
+              <Button variant="link" type="button" onClick={addItem} className="text-xs">
                 {t.sendConsignment.addItem}
-              </button>
+              </Button>
             </div>
             <div className="space-y-3">
               {items.map((item, i) => {
@@ -712,9 +800,9 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                         {ppc && (
                           <div className="mt-0.5">
                             {!item.showExtraPieces ? (
-                              <button type="button" onClick={() => toggleExtraPieces(i)} className="text-xs" style={{ color: 'var(--primary)' }}>
+                              <Button variant="link" type="button" onClick={() => toggleExtraPieces(i)} className="text-xs">
                                 + loose pieces
-                              </button>
+                              </Button>
                             ) : (
                               <div className="flex items-center gap-1">
                                 <span className="text-xs" style={{ color: 'var(--muted)' }}>+</span>
@@ -729,7 +817,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                                   style={{ padding: '2px 6px' }}
                                 />
                                 <span className="text-xs" style={{ color: 'var(--muted)' }}>pcs</span>
-                                <button type="button" onClick={() => toggleExtraPieces(i)} className="text-xs ml-1" style={{ color: 'var(--danger)' }}>✕</button>
+                                <Button variant="link" type="button" onClick={() => toggleExtraPieces(i)} tone="danger" className="ml-1 text-xs">✕</Button>
                               </div>
                             )}
                             {extraPiecesInvalid && (
@@ -746,14 +834,13 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                         )}
                       </div>
                       {items.length > 1 && (
-                        <button
+                        <Button variant="icon" size="sm" tone="danger"
                           type="button"
                           onClick={() => removeItem(i)}
-                          className="px-2 py-2 rounded-xl text-sm flex-shrink-0"
-                          style={{ color: 'var(--danger)' }}
+                          className="flex-shrink-0"
                         >
                           ✕
-                        </button>
+                        </Button>
                       )}
                     </div>
 
@@ -771,6 +858,20 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                               Available: <span className="font-semibold" style={{ color: 'var(--foreground)' }}>{cAvail} cartons</span>
                               {exceeds && <span style={{ color: 'var(--danger)' }}> — exceeds stock</span>}
                             </p>
+                            <StartPriceBar
+                              t={t}
+                              remembered={item.remembered}
+                              price={item.baseUsd ? fmtPrice(fromUsd(item.baseUsd)) : '—'}
+                              unit={t.sendConsignment.perCartonShort}
+                              on={item.changePrice}
+                              onToggle={() => toggleChangePrice(i)}
+                              was={
+                                item.changePrice && item.baseUsd && Math.abs((parseFloat(toUsd(item.cartonPrice)) || 0) - parseFloat(item.baseUsd)) > 0.00005
+                                  ? fmtPrice(fromUsd(item.baseUsd))
+                                  : null
+                              }
+                            />
+                            {item.changePrice && (
                             <div>
                               <label className="block text-xs mb-1" style={{ color: 'var(--muted)' }}>
                                 Price the mini owes per carton
@@ -785,6 +886,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                                 className="input w-full"
                               />
                             </div>
+                            )}
                             {cartons > 0 && (
                               <div className="rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
                                 {gv.map((v) => {
@@ -820,32 +922,38 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                       </p>
                     )}
 
+                    {item.baseUsd && (
+                      <StartPriceBar
+                        t={t}
+                        remembered={item.remembered}
+                        price={fmtPrice(fromUsd(item.baseUsd))}
+                        unit={t.sendConsignment.perPieceShort}
+                        on={item.changePrice}
+                        onToggle={() => toggleChangePrice(i)}
+                        was={
+                          item.changePrice && Math.abs((parseFloat(toUsd(item.agreedUnitPrice)) || 0) - parseFloat(item.baseUsd)) > 0.00005
+                            ? fmtPrice(fromUsd(item.baseUsd))
+                            : null
+                        }
+                      />
+                    )}
+
+                    {(item.changePrice || !item.baseUsd) && (
+                    <>
                     {/* Mode toggle */}
                     <div className="flex gap-1 mb-2">
-                      <button
+                      <Button variant="pill" active={item.priceMode === 'manual'}
                         type="button"
                         onClick={() => setMode(i, 'manual')}
-                        className="text-xs px-3 py-1 rounded-full font-medium transition-colors"
-                        style={{
-                          background: item.priceMode === 'manual' ? 'var(--primary)' : 'var(--card)',
-                          color: item.priceMode === 'manual' ? '#fff' : 'var(--muted)',
-                          border: '1px solid var(--border)',
-                        }}
                       >
                         {t.sendConsignment.manual}
-                      </button>
-                      <button
+                      </Button>
+                      <Button variant="pill" active={item.priceMode === 'pct'}
                         type="button"
                         onClick={() => setMode(i, 'pct')}
-                        className="text-xs px-3 py-1 rounded-full font-medium transition-colors"
-                        style={{
-                          background: item.priceMode === 'pct' ? 'var(--primary)' : 'var(--card)',
-                          color: item.priceMode === 'pct' ? '#fff' : 'var(--muted)',
-                          border: '1px solid var(--border)',
-                        }}
                       >
                         {t.sendConsignment.pctMarkup}
-                      </button>
+                      </Button>
                     </div>
 
                     {/* Manual mode */}
@@ -947,6 +1055,9 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                       </div>
                     )}
 
+                    </>
+                    )}
+
                     {/* Below-cost warning */}
                     {isBelowCost(item) && (
                       <div className="rounded-lg px-3 py-2 mt-2 text-xs font-medium" style={{ background: 'rgba(239,68,68,0.1)', border: '1px solid var(--danger)', color: 'var(--danger)' }}>
@@ -997,9 +1108,9 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
               <label className="text-xs font-medium" style={{ color: 'var(--muted)' }}>
                 {t.sendConsignment.team}
               </label>
-              <button type="button" onClick={addTeamMember} className="text-xs font-medium" style={{ color: 'var(--primary)' }}>
+              <Button variant="link" type="button" onClick={addTeamMember} className="text-xs">
                 {t.sendConsignment.addTeamMember}
-              </button>
+              </Button>
             </div>
             <p className="text-xs mb-2" style={{ color: 'var(--muted)' }}>{t.sendConsignment.teamHint}</p>
             {team.length > 0 && (
@@ -1020,14 +1131,13 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                       className="input"
                       style={{ flex: 1.5 }}
                     />
-                    <button
+                    <Button variant="icon" size="sm" tone="danger"
                       type="button"
                       onClick={() => removeTeamMember(i)}
-                      className="px-2 py-2 rounded-xl text-sm flex-shrink-0"
-                      style={{ color: 'var(--danger)' }}
+                      className="flex-shrink-0"
                     >
                       ✕
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -1077,16 +1187,63 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
         {error && <p className="mt-3 text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
 
         <div className="flex gap-2 mt-5">
-          <button onClick={onClose} className="btn btn-secondary flex-1">{t.common.cancel}</button>
-          <button
+          <Button variant="secondary" onClick={onClose} className="flex-1">{t.common.cancel}</Button>
+          <Button variant="primary"
             onClick={() => mutation.mutate()}
             disabled={mutation.isPending || !canSubmit}
-            className="btn btn-primary flex-1"
+            className="flex-1"
           >
             {mutation.isPending ? t.sendConsignment.submitting : (submitLabel ?? t.sendConsignment.submit)}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
   );
 }
+
+/**
+ * Where a row's price comes from — the last price given to this recipient, or
+ * the selling price the first time — with the "Change price" switch. When the
+ * price has been changed, shows what it was.
+ */
+function StartPriceBar({
+  t,
+  remembered,
+  price,
+  unit,
+  on,
+  onToggle,
+  was,
+}: {
+  t: ReturnType<typeof useT>;
+  remembered: boolean;
+  price: string;
+  unit: string;
+  on: boolean;
+  onToggle: () => void;
+  was: string | null;
+}) {
+  return (
+    <div className="rounded-lg px-3 py-2 mb-2 space-y-1.5" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+      <div className="flex justify-between gap-2 text-xs">
+        <span style={{ color: 'var(--muted)' }}>{remembered ? t.sendConsignment.lastGiven : t.sendConsignment.firstGive}</span>
+        <span className="font-semibold tabular-nums" style={{ color: 'var(--foreground)' }}>
+          {price} / {unit}
+        </span>
+      </div>
+      <label className="flex items-center gap-2 cursor-pointer select-none">
+        <Switch checked={on} onChange={() => onToggle()} />
+        <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
+          {t.sendConsignment.changePrice}
+        </span>
+        {was && (
+          <span className="ml-auto text-[11px] tabular-nums" style={{ color: 'var(--muted)' }}>
+            {t.sendConsignment.priceWas(was)}
+          </span>
+        )}
+      </label>
+      {on && <p className="text-[11px]" style={{ color: 'var(--muted)' }}>{t.sendConsignment.priceNextDefault}</p>}
+    </div>
+  );
+}
+

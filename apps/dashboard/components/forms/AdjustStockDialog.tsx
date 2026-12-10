@@ -12,6 +12,7 @@ import { QK } from '../../lib/query-keys';
 import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 interface Target {
   id: string;
@@ -136,10 +137,8 @@ export function AdjustStockDialog({ entry, onClose }: Props) {
               {t.stockMovements.adjustSub(entry.quantityRemaining)}
             </p>
           </div>
-          <button
+          <Button variant="icon"
             onClick={onClose}
-            className="p-1.5 rounded-lg"
-            style={{ color: 'var(--muted)' }}
           >
             <svg
               viewBox="0 0 24 24"
@@ -153,7 +152,7 @@ export function AdjustStockDialog({ entry, onClose }: Props) {
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
             </svg>
-          </button>
+          </Button>
         </div>
 
         <div className="space-y-3">
@@ -246,18 +245,18 @@ export function AdjustStockDialog({ entry, onClose }: Props) {
           )}
 
           <div className="flex gap-2 pt-1">
-            <button onClick={onClose} className="btn btn-secondary flex-1">
+            <Button variant="secondary" onClick={onClose} className="flex-1">
               {t.common.cancel}
-            </button>
-            <button
+            </Button>
+            <Button variant="primary"
               onClick={() => mutation.mutate()}
               disabled={!canSubmit}
-              className="btn btn-primary flex-1"
+              className="flex-1"
             >
               {mutation.isPending
                 ? t.stockMovements.adjustSubmitting
                 : t.stockMovements.adjustSubmit}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

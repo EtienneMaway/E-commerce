@@ -8,6 +8,7 @@ import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
+import { Button } from '../ui/Button';
 
 interface Supplier {
   id: string;
@@ -82,15 +83,13 @@ export function PaySupplierDialog({ supplier, onClose }: Props) {
               {t.suppliers.paySub(formatCurrency(supplier.outstanding))}
             </p>
           </div>
-          <button
+          <Button variant="icon"
             onClick={onClose}
-            className="p-1.5 rounded-lg"
-            style={{ color: 'var(--muted)' }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
-          </button>
+          </Button>
         </div>
 
         {/* Amount */}
@@ -101,14 +100,14 @@ export function PaySupplierDialog({ supplier, onClose }: Props) {
                 {t.suppliers.payAmount}
               </label>
               {outstanding > 0 && (
-                <button
+                <Button variant="plain"
                   type="button"
                   onClick={() => setAmount(outstanding.toFixed(4))}
                   className="text-xs font-bold px-2 py-0.5 rounded-md transition-colors"
                   style={{ background: 'var(--primary-light, #eff6ff)', color: 'var(--primary)' }}
                 >
                   Max
-                </button>
+                </Button>
               )}
             </div>
             <input
@@ -146,10 +145,10 @@ export function PaySupplierDialog({ supplier, onClose }: Props) {
           )}
 
           <div className="flex gap-2 pt-1">
-            <button onClick={onClose} className="btn btn-secondary flex-1">
+            <Button variant="secondary" onClick={onClose} className="flex-1">
               {t.common.cancel}
-            </button>
-            <button
+            </Button>
+            <Button variant="primary"
               onClick={() => {
                 const parsed = parseFloat(amount);
                 if (!amount || isNaN(parsed) || parsed <= 0) {
@@ -163,10 +162,10 @@ export function PaySupplierDialog({ supplier, onClose }: Props) {
                 mutation.mutate();
               }}
               disabled={!amount || parseFloat(amount) <= 0 || mutation.isPending}
-              className="btn btn-primary flex-1"
+              className="flex-1"
             >
               {mutation.isPending ? t.suppliers.paying : t.suppliers.paySubmit}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

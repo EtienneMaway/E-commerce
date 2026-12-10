@@ -10,13 +10,18 @@
 import {
   BRAND,
   RECEIPT_FOOTER,
-  formatPackagingLine,
-  formatCartonInfoLine,
+  itemBlock,
+  productBlock,
+  type ItemBlock,
   type ReceiptData,
   type ReceiptItem,
 } from './receipt';
 import {
   prettyExpenseCategory,
+  receivedGoodsBlocks,
+  soldBlocks,
+  returnBlocks,
+  rejectedBlocks,
   type ReceivedGoodsSlip,
   type ApprovedHandoverSlip,
   type SlipParty,
@@ -84,28 +89,39 @@ function fc(value: number): string {
   return new Intl.NumberFormat('fr-CD').format(Math.round(value)) + ' FC';
 }
 
-function renderItem(item: ReceiptItem): number[] {
-  // Line 1: product name (left) + total (right)
-  // Line 2 (optional): packaging breakdown, e.g. "3 cartons × 24 + 2 pcs"
-  // Line 3: indented per-piece "@ unit price"
-  const total = fc(item.totalFc);
-  const nameAndQty = `${item.productName} x${item.qty}`;
-  const maxNameWidth = COLS - total.length - 1;
-  const nameLine =
-    nameAndQty.length <= maxNameWidth
-      ? padRight(nameAndQty, maxNameWidth) + ' ' + total
-      : nameAndQty.slice(0, maxNameWidth) + ' ' + total;
-
+/**
+ * One product block (see `productBlock` in receipt.ts): "1. name ... total",
+ * then indented quantity (cartons + pieces), carton price and piece price. A
+ * long name wraps instead of being cut; the total sits on its last line.
+ */
+function blockBytes(b: ItemBlock): number[] {
   const out: number[] = [];
-  out.push(...ascii(nameLine), ...ENC.LF);
+  const width = b.total ? COLS - b.total.length - 1 : COLS;
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of b.title.split(' ')) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > width && cur) {
+      lines.push(cur);
+      cur = `   ${w}`;
+    } else cur = next;
+  }
+  lines.push(cur);
+  lines.forEach((l, k) => {
+    const last = k === lines.length - 1;
+    out.push(...ascii(last && b.total ? padRight(l.slice(0, width), width) + ' ' + b.total : l.slice(0, COLS)), ...ENC.LF);
+  });
+  for (const d of b.details) out.push(...ascii(('   ' + d).slice(0, COLS)), ...ENC.LF);
+  return out;
+}
 
-  const packaging = formatPackagingLine(item);
-  if (packaging) out.push(...ascii('  ' + packaging), ...ENC.LF);
-
-  out.push(...ascii(`  @ ${fc(item.unitPriceFc)}`), ...ENC.LF);
-
-  const cartonInfo = formatCartonInfoLine(item);
-  if (cartonInfo) out.push(...ascii('  ' + cartonInfo), ...ENC.LF);
+/** Blocks with a light dashed rule between records (where one ends and the next starts). */
+function blocksBytes(blocks: readonly ItemBlock[]): number[] {
+  const out: number[] = [];
+  blocks.forEach((b, i) => {
+    if (i > 0) out.push(...ascii('- '.repeat(COLS / 2)), ...ENC.LF);
+    out.push(...blockBytes(b));
+  });
   return out;
 }
 
@@ -178,9 +194,7 @@ export function encodeReceipt(data: ReceiptData): Uint8Array {
   bytes.push(...divider('-'));
 
   // ── Items ───────────────────────────────────────────────────────────────
-  for (const item of data.items) {
-    bytes.push(...renderItem(item));
-  }
+  bytes.push(...blocksBytes(data.items.map((item, i) => itemBlock(item, i))));
 
   bytes.push(...divider('-'));
 
@@ -353,11 +367,7 @@ export function encodeReceivedGoodsSlip(slip: ReceivedGoodsSlip): Uint8Array {
 
   bytes.push(...divider('-'));
 
-  for (const item of slip.items) {
-    bytes.push(...nameAmountLine(item.productName, fc(item.lineTotalFc)));
-    bytes.push(...ascii(`  ${item.qtyLabel} @ ${fc(item.unitPriceFc)}`));
-    bytes.push(...ENC.LF);
-  }
+  bytes.push(...blocksBytes(receivedGoodsBlocks(slip)));
 
   bytes.push(...divider('-'));
 
@@ -433,17 +443,13 @@ export function encodeApprovedHandoverSlip(slip: ApprovedHandoverSlip): Uint8Arr
   if (slip.sold.length > 0) {
     bytes.push(...ascii('PRODUCTS SOLD'));
     bytes.push(...ENC.LF);
-    for (const s of slip.sold) {
-      bytes.push(...nameAmountLine(s.productName, fc(s.amountFc)));
-      bytes.push(...ascii(`  ${s.qtyLabel}`));
-      bytes.push(...ENC.LF);
-    }
+    bytes.push(...blocksBytes(soldBlocks(slip)));
     bytes.push(...divider('-'));
   }
 
   const expensesTotalFc = slip.expenses.reduce((sum, e) => sum + e.amountFc, 0);
   if (slip.expenses.length > 0) {
-    bytes.push(...ascii('EXPENSES CLAIMED'));
+    bytes.push(...ascii(slip.expensesFromProfit ? 'EXPENSES (FROM YOUR PROFIT)' : 'EXPENSES CLAIMED'));
     bytes.push(...ENC.LF);
     for (const e of slip.expenses) {
       const label = prettyExpenseCategory(e.category) + (e.description ? ` - ${e.description}` : '');
@@ -452,19 +458,31 @@ export function encodeApprovedHandoverSlip(slip: ApprovedHandoverSlip): Uint8Arr
     bytes.push(...divider('-'));
   }
 
-  if (expensesTotalFc > 0) {
+  if (!slip.expensesFromProfit && expensesTotalFc > 0) {
     bytes.push(...nameAmountLine('Cash for sold goods', fc(slip.cashHandedOverFc)));
     bytes.push(...nameAmountLine('Expenses', `-${fc(expensesTotalFc)}`));
   }
 
   bytes.push(...ENC.BOLD_ON);
   bytes.push(...ENC.DOUBLE_HEIGHT_ON);
-  const netCashFc = slip.cashHandedOverFc - expensesTotalFc;
+  // Current rule: the full agreed value is handed over; expenses are the mini's.
+  const netCashFc = slip.expensesFromProfit ? slip.cashHandedOverFc : slip.cashHandedOverFc - expensesTotalFc;
   const cashStr = fc(netCashFc);
   bytes.push(...ascii(padRight('CASH', COLS - cashStr.length) + cashStr));
   bytes.push(...ENC.LF);
   bytes.push(...ENC.NORMAL);
   bytes.push(...ENC.BOLD_OFF);
+
+  if (slip.expensesFromProfit) {
+    bytes.push(...divider('-'));
+    bytes.push(...ascii('YOUR PROFIT'));
+    bytes.push(...ENC.LF);
+    bytes.push(...nameAmountLine('Profit made', fc(slip.profitFc)));
+    if (expensesTotalFc > 0) bytes.push(...nameAmountLine('Your expenses', `-${fc(expensesTotalFc)}`));
+    bytes.push(...ENC.BOLD_ON);
+    bytes.push(...nameAmountLine('Profit you keep', fc(slip.profitFc - expensesTotalFc)));
+    bytes.push(...ENC.BOLD_OFF);
+  }
 
   bytes.push(...divider('-'));
 
@@ -474,9 +492,7 @@ export function encodeApprovedHandoverSlip(slip: ApprovedHandoverSlip): Uint8Arr
     bytes.push(...ascii('  None - everything was sold.'));
     bytes.push(...ENC.LF);
   } else {
-    for (const r of slip.returns) {
-      bytes.push(...nameAmountLine(r.productName, r.qtyLabel));
-    }
+    bytes.push(...blocksBytes(returnBlocks(slip)));
   }
 
   // Rejected sales close the slip: printed without an amount, because a voided
@@ -485,13 +501,7 @@ export function encodeApprovedHandoverSlip(slip: ApprovedHandoverSlip): Uint8Arr
     bytes.push(...divider('-'));
     bytes.push(...ascii('SALES REJECTED (MISTAKES)'));
     bytes.push(...ENC.LF);
-    for (const r of slip.rejected) {
-      bytes.push(...nameAmountLine(r.productName, r.qtyLabel));
-      if (r.reason) {
-        bytes.push(...ascii(`  ${r.reason}`));
-        bytes.push(...ENC.LF);
-      }
-    }
+    bytes.push(...blocksBytes(rejectedBlocks(slip)));
   }
 
   bytes.push(...divider('='));

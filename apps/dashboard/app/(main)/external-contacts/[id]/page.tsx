@@ -15,6 +15,7 @@ import { ActorPill } from '../../../../components/ui/ActorPill';
 import { useConfirm } from '../../../../components/ui/ConfirmDialog';
 import { Pagination } from '../../../../components/ui/Pagination';
 import { useAuthStore } from '../../../../store/auth.store';
+import { Button } from '../../../../components/ui/Button';
 
 type TxType = 'PRODUCT_OUT' | 'PAYMENT_IN' | 'PRODUCT_IN' | 'PAYMENT_OUT';
 type Role = 'DEBTOR' | 'SUPPLIER' | 'BOTH';
@@ -406,9 +407,9 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold" style={{ color: 'var(--foreground)' }}>{titles[modal]}</h2>
           {modal === 'product-out' && (
-            <button type="button" onClick={addPoItem} className="text-xs font-medium" style={{ color: 'var(--primary)' }}>
+            <Button variant="link" type="button" onClick={addPoItem} className="text-xs">
               {t.externalContacts.addItem}
-            </button>
+            </Button>
           )}
         </div>
         {modal === 'product-out' && (
@@ -419,20 +420,13 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
               </span>
               <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: 'var(--border)' }}>
                 {(['USD', 'FC'] as const).map((c) => (
-                  <button
+                  <Button variant="pill" active={entryCurrency === c}
                     key={c}
                     type="button"
                     onClick={() => switchCurrency(c)}
-                    className="px-3 py-1.5 text-xs font-semibold transition-colors"
-                    style={{
-                      background: entryCurrency === c ? (c === 'FC' ? 'var(--warning)' : 'var(--primary)') : 'var(--input)',
-                      color: entryCurrency === c ? '#fff' : 'var(--foreground)',
-                      opacity: c === 'FC' && !canUseFC ? 0.4 : 1,
-                      cursor: c === 'FC' && !canUseFC ? 'not-allowed' : 'pointer',
-                    }}
                   >
                     {c === 'USD' ? '$ USD' : 'FC'}
-                  </button>
+                  </Button>
                 ))}
               </div>
               {isFC && systemRate && (
@@ -528,9 +522,9 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
                         {ppc && (
                           <div className="mt-0.5">
                             {!item.showExtraPieces ? (
-                              <button type="button" onClick={() => togglePoExtraPieces(i)} className="text-xs" style={{ color: 'var(--primary)' }}>
+                              <Button variant="link" type="button" onClick={() => togglePoExtraPieces(i)} className="text-xs">
                                 {t.externalContacts.addLoosePieces}
-                              </button>
+                              </Button>
                             ) : (
                               <div className="flex items-center gap-1">
                                 <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>+</span>
@@ -545,7 +539,7 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
                                   style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}
                                 />
                                 <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{t.externalContacts.pcs}</span>
-                                <button type="button" onClick={() => togglePoExtraPieces(i)} className="text-xs ml-1" style={{ color: 'var(--danger)' }}>✕</button>
+                                <Button variant="link" type="button" onClick={() => togglePoExtraPieces(i)} tone="danger" className="ml-1 text-xs">✕</Button>
                               </div>
                             )}
                             {extraPiecesInvalid && (
@@ -562,9 +556,9 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
                         )}
                       </div>
                       {poItems.length > 1 && (
-                        <button type="button" onClick={() => removePoItem(i)} className="px-2 py-2 text-sm flex-shrink-0" style={{ color: 'var(--danger)' }}>
+                        <Button variant="icon" size="sm" tone="danger" type="button" onClick={() => removePoItem(i)} className="flex-shrink-0">
                           ✕
-                        </button>
+                        </Button>
                       )}
                     </div>
 
@@ -711,21 +705,19 @@ function ActionModal({ modal, contactId, onClose }: { modal: Modal; contactId: s
           </div>
         </div>
         <div className="flex gap-3 mt-5">
-          <button
+          <Button variant="secondary"
             onClick={onClose}
-            className="flex-1 py-2 rounded-lg text-sm font-medium border"
-            style={{ color: 'var(--muted-foreground)', borderColor: 'var(--border)' }}
+            className="flex-1"
           >
             {t.externalContacts.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="pill" active={!(modal === 'product-out' && !canSubmitProductOut)}
             onClick={() => mut.mutate()}
             disabled={mut.isPending || (modal === 'product-out' && !canSubmitProductOut)}
-            className="flex-1 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50"
-            style={{ background: modal === 'product-out' && !canSubmitProductOut ? 'var(--muted-foreground)' : 'var(--primary)' }}
+            className="flex-1"
           >
             {mut.isPending ? t.externalContacts.saving : t.externalContacts.save}
-          </button>
+          </Button>
         </div>
         {mut.isError && (
           <p className="text-xs mt-2 text-center" style={{ color: 'var(--danger)' }}>
@@ -838,21 +830,21 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
             {contact.notes && <p className="text-xs mt-1 italic" style={{ color: 'var(--muted-foreground)' }}>{contact.notes}</p>}
           </div>
 {can('external_contacts.manage') && (
-          <button
+          <Button variant="danger" size="sm"
             onClick={async () => {
               const ok = await confirm({
                 title: t.confirm.deleteContactTitle(contact.name),
-                description: t.confirm.deleteContactDesc,
+                description: t.confirm.deleteContactLead,
+                highlights: [{ label: t.confirm.fieldContact, value: contact.name, emphasis: true }],
+                warning: t.confirm.warnStockNotReversed,
                 confirmLabel: t.confirm.delete,
                 variant: 'danger',
               });
               if (ok) deleteContactMutation.mutate();
             }}
-            className="text-xs px-3 py-1.5 rounded-lg border"
-            style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
           >
             {t.externalContacts.deleteBtn}
-          </button>
+          </Button>
           )}
         </div>
 
@@ -877,27 +869,27 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
       <div className="flex flex-wrap gap-2 mb-5">
         {isDebtor && can('external_contacts.give') && (
           <>
-            <button onClick={() => setOpenModal('product-out')} className="px-4 py-2 rounded-xl text-sm font-medium border transition-all" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+            <Button variant="secondary" onClick={() => setOpenModal('product-out')}>
               {t.externalContacts.giveProducts}
-            </button>
+            </Button>
           </>
         )}
         {isDebtor && can('external_contacts.payments') && (
-          <button onClick={() => setOpenModal('payment-in')} className="px-4 py-2 rounded-xl text-sm font-medium border transition-all" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+          <Button variant="secondary" onClick={() => setOpenModal('payment-in')}>
             {t.externalContacts.receivePayment}
-          </button>
+          </Button>
         )}
         {isSupplier && can('external_contacts.give') && (
           <>
-            <button onClick={() => setOpenModal('product-in')} className="px-4 py-2 rounded-xl text-sm font-medium border transition-all" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+            <Button variant="secondary" onClick={() => setOpenModal('product-in')}>
               {t.externalContacts.receiveProducts}
-            </button>
+            </Button>
           </>
         )}
         {isSupplier && can('external_contacts.payments') && (
-          <button onClick={() => setOpenModal('payment-out')} className="px-4 py-2 rounded-xl text-sm font-medium border transition-all" style={{ background: 'var(--card)', borderColor: 'var(--border)', color: 'var(--foreground)' }}>
+          <Button variant="secondary" onClick={() => setOpenModal('payment-out')}>
             {t.externalContacts.makePayment}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -944,14 +936,14 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
                           {t.externalContacts.itemsCount(b.items.length)}
                         </p>
                       </div>
-                      <button
+                      <Button variant="plain"
                         onClick={() => setPrintBatch(b)}
                         className="text-xs px-2 py-1 rounded border mt-0.5"
                         style={{ color: 'var(--primary)', borderColor: 'var(--primary)' }}
                         title={t.print.printBtn}
                       >
                         🖨️
-                      </button>
+                      </Button>
                     </div>
                   </div>
                   <div className="px-4 py-2">
@@ -968,21 +960,24 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
                         <div className="flex items-center gap-2">
                           <span style={{ color: 'var(--muted-foreground)' }}>{formatCurrency(it.amount)}</span>
                           {can('external_contacts.give') && (
-                          <button
+                          <Button variant="danger" size="sm"
                             onClick={async () => {
                               const ok = await confirm({
                                 title: t.confirm.deleteLineItemTitle,
-                                description: t.confirm.deleteLineItemDesc,
+                                description: t.confirm.deleteBalanceLead,
+                                highlights: [
+                                  { label: t.confirm.fieldProduct, value: it.productName ?? '—' },
+                                  { label: t.confirm.fieldQuantity, value: t.branchTransfers.pcsTotal(it.quantity ?? 0) },
+                                ],
+                                warning: t.confirm.warnStockNotReversed,
                                 confirmLabel: t.confirm.delete,
                                 variant: 'danger',
                               });
                               if (ok) deleteTxMutation.mutate(it.id);
                             }}
-                            className="text-[10px] px-1.5 py-0.5 rounded border"
-                            style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
                           >
                             ✕
-                          </button>
+                          </Button>
                           )}
                         </div>
                       </div>
@@ -1030,30 +1025,31 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
                         </p>
                       )}
                     </div>
-                    <button
+                    <Button variant="plain"
                       onClick={() => setPrintTx(tx)}
                       className="text-xs px-2 py-1 rounded border mt-0.5"
                       style={{ color: 'var(--primary)', borderColor: 'var(--primary)' }}
                       title={t.print.printBtn}
                     >
                       🖨️
-                    </button>
+                    </Button>
                     {can('external_contacts.give') && (
-                    <button
+                    <Button variant="danger" size="sm"
                       onClick={async () => {
                         const ok = await confirm({
                           title: t.confirm.deleteTxTitle,
-                          description: t.confirm.deleteTxDesc,
+                          description: t.confirm.deleteBalanceLead,
+                          highlights: [{ label: t.confirm.fieldAmount, value: formatCurrency(tx.amount), emphasis: true }],
+                          warning: t.confirm.warnStockNotReversed,
                           confirmLabel: t.confirm.delete,
                           variant: 'danger',
                         });
                         if (ok) deleteTxMutation.mutate(tx.id);
                       }}
-                      className="text-xs px-2 py-1 rounded border mt-0.5"
-                      style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                      className="mt-0.5"
                     >
                       {t.externalContacts.deleteBtn}
-                    </button>
+                    </Button>
                     )}
                   </div>
                 </div>
@@ -1097,6 +1093,7 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
               balance,
               formatCurrency: fmt,
               t: {
+                items: t.print.items,
                 title,
                 contact: t.print.contact,
                 phone: t.print.phone,
@@ -1138,7 +1135,7 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
               tx: { type: tx.type, productName: tx.productName, quantity: tx.quantity, unitPrice: tx.unitPrice, piecesPerCarton: tx.productName ? ppcMap.get(tx.productName) ?? null : null, amount: tx.amount, createdAt: tx.createdAt, notes: tx.notes },
               balance,
               formatCurrency: fmt,
-              t: { title, contact: t.print.contact, phone: t.print.phone, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, balance: t.print.balance, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+              t: { items: t.print.items, title, contact: t.print.contact, phone: t.print.phone, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, balance: t.print.balance, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
             });
           }}
         />

@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '../../lib/i18n';
+import { Button } from './Button';
 
 export type SummaryPeriod = 'today' | 'week' | 'month' | 'all' | 'custom';
 
@@ -54,13 +55,12 @@ export function PeriodFilter({ value, onChange, allowCustom = true }: Props) {
     <div className="flex flex-col gap-3">
       <div className="flex gap-1.5 flex-wrap">
         {PERIODS.map((p) => (
-          <button
+          <Button variant="pill" active={value.period === p.value}
             key={p.value}
             onClick={() => onChange({ ...value, period: p.value })}
-            className={`pill${value.period === p.value ? ' active' : ''}`}
           >
             {p.label}
-          </button>
+          </Button>
         ))}
       </div>
 

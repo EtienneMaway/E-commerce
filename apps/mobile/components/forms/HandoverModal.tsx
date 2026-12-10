@@ -83,7 +83,11 @@ export function HandoverModal({ visible, onClose }: Props) {
   const cashForSoldFc = parseFloat(preview?.cashForSoldFc ?? '0') || 0;
   const profitFc = parseFloat(preview?.profitMadeFc ?? '0') || 0;
   const expensesFc = parseFloat(preview?.expensesFc ?? '0') || 0;
-  const netFc = Math.max(0, cashForSoldFc - expensesFc);
+  // Current rule: expenses come out of the mini's own profit, so the full agreed
+  // value is handed over. (An older server still nets them off the cash.)
+  const expensesFromProfit = preview?.expensesDeducted === false;
+  const netFc = expensesFromProfit ? cashForSoldFc : Math.max(0, cashForSoldFc - expensesFc);
+  const profitKeptFc = profitFc - expensesFc;
 
   const hasSomething = cashForSoldUsd > 0 || returns.length > 0 || expenses.length > 0;
 
@@ -202,7 +206,7 @@ export function HandoverModal({ visible, onClose }: Props) {
                 <Text className="text-muted text-sm">{t.miniEmployee.handoverSoldCash}</Text>
                 <Text className="text-text text-sm">{formatFcValue(cashForSoldFc)}</Text>
               </View>
-              {expensesFc > 0 && (
+              {!expensesFromProfit && expensesFc > 0 && (
                 <View className="flex-row justify-between mt-1">
                   <Text className="text-muted text-sm">{t.miniEmployee.handoverExpenses}</Text>
                   <Text className="text-danger text-sm">− {formatFcValue(expensesFc)}</Text>
@@ -212,13 +216,31 @@ export function HandoverModal({ visible, onClose }: Props) {
                 <Text className="text-text font-semibold">{t.miniEmployee.handoverTotalCash}</Text>
                 <Text className="font-bold text-xl text-text">{formatFcValue(netFc)}</Text>
               </View>
-              <View className="flex-row justify-between mt-1">
+            </View>
+
+            {/* ── Your profit: what you sold above the agreed price, less your expenses ── */}
+            <View className="mt-3 bg-success/10 border border-success/30 rounded-2xl px-4 py-3">
+              <View className="flex-row justify-between">
                 <Text className="text-muted text-sm">{t.miniEmployee.handoverProfitMade}</Text>
                 <Text className="text-sm font-semibold" style={{ color: brand.success }}>{formatFcValue(profitFc)}</Text>
               </View>
+              {expensesFromProfit && expensesFc > 0 && (
+                <View className="flex-row justify-between mt-1">
+                  <Text className="text-muted text-sm">{t.miniEmployee.handoverExpensesFromProfit}</Text>
+                  <Text className="text-danger text-sm">− {formatFcValue(expensesFc)}</Text>
+                </View>
+              )}
+              {expensesFromProfit && (
+                <View className="flex-row justify-between mt-2 pt-2 border-t border-success/20">
+                  <Text className="text-text font-semibold">{t.miniEmployee.handoverProfitKept}</Text>
+                  <Text className="font-bold text-lg" style={{ color: profitKeptFc >= 0 ? brand.success : brand.danger }}>
+                    {formatFcValue(profitKeptFc)}
+                  </Text>
+                </View>
+              )}
             </View>
 
-            {/* ── Expenses spent (deducted from the cash) ── */}
+            {/* ── Expenses spent (paid from the mini's profit) ── */}
             {expenses.length > 0 && (
               <>
                 <Text className="text-xs font-bold uppercase tracking-wider text-primary mt-6 mb-2">

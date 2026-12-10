@@ -83,6 +83,24 @@ export class InventoryEntry {
   })
   piecesPerCarton: number | null;
 
+  /**
+   * The pricing percentages last used to turn this lot's buying price into its
+   * selling price (selling = cost × (1 + (markup + tax + transport) / 100)).
+   * Remembered so a restock can show — and reuse — the same breakdown. Null on
+   * lots priced before these were stored, or priced by typing a selling price.
+   */
+  @ApiPropertyOptional({ example: '20.0000' })
+  @Column({ name: 'markup_percent', type: 'decimal', precision: 8, scale: 4, nullable: true, default: null })
+  markupPercent: string | null;
+
+  @ApiPropertyOptional({ example: '5.0000' })
+  @Column({ name: 'tax_percent', type: 'decimal', precision: 8, scale: 4, nullable: true, default: null })
+  taxPercent: string | null;
+
+  @ApiPropertyOptional({ example: '3.0000' })
+  @Column({ name: 'transport_percent', type: 'decimal', precision: 8, scale: 4, nullable: true, default: null })
+  transportPercent: string | null;
+
   @ApiPropertyOptional({
     example: '2700.0000',
     description:

@@ -5,7 +5,7 @@ import { AllowedFor } from '../common/decorators/allowed-for.decorator';
 import { RequiresService } from '../common/decorators/requires-service.decorator';
 import { CurrentActorContext } from '../common/decorators/current-actor-context.decorator';
 import type { ActorContext } from '../common/types/actor-context';
-import { BranchBalance, BranchPayment, BranchTransfer } from '../entities';
+import { BranchBalance, BranchGivenPrice, BranchPayment, BranchTransfer } from '../entities';
 import { BranchTransfersService } from './branch-transfers.service';
 import type { BranchDestination } from './branch-transfers.service';
 import { CreateBranchTransferDto } from './dto/create-branch-transfer.dto';
@@ -40,6 +40,19 @@ export class BranchTransfersController {
   @ApiResponse({ status: 200, description: 'List of { shopId, name, isDefault }' })
   destinations(@CurrentActorContext() ctx: ActorContext): Promise<BranchDestination[]> {
     return this.service.destinations(ctx);
+  }
+
+  @Get('given-prices')
+  @ApiOperation({
+    summary: 'Last price each product was given to a branch at (defaults for the next send)',
+    description: 'Products never sent to that branch are absent; their first send defaults to the buying price.',
+  })
+  @ApiResponse({ status: 200, type: [BranchGivenPrice] })
+  givenPrices(
+    @CurrentActorContext() ctx: ActorContext,
+    @Query('toShopId', new ParseUUIDPipe()) toShopId: string,
+  ): Promise<BranchGivenPrice[]> {
+    return this.service.givenPrices(ctx, toShopId);
   }
 
   @Get('balances')

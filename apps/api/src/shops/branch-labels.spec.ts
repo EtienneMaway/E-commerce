@@ -75,6 +75,9 @@ describe('InventoryService.getProductList shopBreakdown', () => {
       entryRepo: { find: jest.fn().mockResolvedValue(entries) },
       groupRepo: { find: jest.fn().mockResolvedValue([]) },
     });
+    // Nothing held in escrow in these cases.
+    jest.spyOn(svc as unknown as { pendingOutByProduct: () => Promise<Map<string, number>> }, 'pendingOutByProduct')
+      .mockResolvedValue(new Map());
     return svc;
   }
 
@@ -126,6 +129,7 @@ describe('DashboardService.getShopBreakdown', () => {
         totalCost: '0.0000',
         salesProfit: '0.0000',
         externalProfit: '0.0000',
+        branchProfit: '0.0000',
         totalProfit: ctx.shopId === 'shop-1' ? '12.0000' : '2.0000',
       };
     });

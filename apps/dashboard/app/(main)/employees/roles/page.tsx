@@ -15,6 +15,7 @@ import { getErrorMessage } from '../../../../lib/utils';
 import { useToast } from '../../../../components/ui/Toast';
 import { useConfirm } from '../../../../components/ui/ConfirmDialog';
 import { computeRoleFit } from '../../../../lib/role-fit';
+import { Button } from '../../../../components/ui/Button';
 
 /** Catalogue keys are data, not i18n identifiers — look them up defensively so a
  *  key added on the API before the client ships still renders as itself. */
@@ -65,7 +66,8 @@ export default function RolesPage() {
     }
     const ok = await confirm({
       title: t.roles.deleteTitle,
-      description: t.roles.deleteBody,
+      highlights: [{ label: t.confirm.fieldRole, value: role.name, emphasis: true }],
+      warning: t.confirm.warnCannotUndo,
       variant: 'danger',
       confirmLabel: t.roles.delete,
     });
@@ -84,9 +86,9 @@ export default function RolesPage() {
           <h1 className="page-title mt-1">{t.roles.title}</h1>
           <p className="page-sub">{t.roles.subtitle}</p>
         </div>
-        <button onClick={() => setEditing('new')} className="btn btn-primary flex-shrink-0">
+        <Button variant="primary" onClick={() => setEditing('new')} className="flex-shrink-0">
           + {t.roles.newRole}
-        </button>
+        </Button>
       </div>
 
       <div className="page-content">
@@ -134,17 +136,16 @@ export default function RolesPage() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
-                  <button onClick={() => setEditing(role)} className="btn btn-secondary">
+                  <Button variant="secondary" onClick={() => setEditing(role)}>
                     {t.roles.edit}
-                  </button>
-                  <button
+                  </Button>
+                  <Button variant="ghost"
                     onClick={() => void handleDelete(role)}
                     disabled={remove.isPending}
-                    className="btn btn-ghost"
-                    style={{ color: 'var(--danger)' }}
+                    tone="danger"
                   >
                     {t.roles.delete}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -297,9 +298,9 @@ function RoleEditor({
           style={{ borderBottom: '1px solid var(--border)' }}
         >
           <h2 className="font-semibold">{role ? t.roles.editTitle : t.roles.createTitle}</h2>
-          <button onClick={onClose} className="text-xl leading-none" style={{ color: 'var(--muted)' }}>
+          <Button variant="icon" onClick={onClose}>
             ×
-          </button>
+          </Button>
         </div>
 
         <div className="p-5 overflow-y-auto flex-1 space-y-5">
@@ -330,22 +331,20 @@ function RoleEditor({
             <span className="text-sm font-medium">{t.roles.presetsLabel}</span>
             <div className="flex flex-wrap gap-2 mt-2">
               {catalog.presets.map((preset) => (
-                <button
+                <Button variant="secondary"
                   key={preset.key}
                   onClick={() => setSelected(new Set(preset.services))}
-                  className="btn btn-secondary"
                   style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
                 >
                   {presetLabel(t, preset.key)}
-                </button>
+                </Button>
               ))}
-              <button
+              <Button variant="ghost"
                 onClick={() => setSelected(new Set())}
-                className="btn btn-ghost"
                 style={{ padding: '0.3rem 0.75rem', fontSize: '0.8rem' }}
               >
                 {t.roles.clearAll}
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -453,16 +452,15 @@ function RoleEditor({
           className="p-5 flex justify-end gap-2 flex-shrink-0"
           style={{ borderTop: '1px solid var(--border)' }}
         >
-          <button onClick={onClose} className="btn btn-secondary">
+          <Button variant="secondary" onClick={onClose}>
             {t.common.cancel}
-          </button>
-          <button
+          </Button>
+          <Button variant="primary"
             onClick={() => save.mutate()}
             disabled={!name.trim() || save.isPending}
-            className="btn btn-primary"
           >
             {save.isPending ? t.roles.saving : t.roles.save}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

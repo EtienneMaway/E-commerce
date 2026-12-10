@@ -8,6 +8,7 @@ import {
 import { InventoryService } from './inventory.service';
 import { AddPersonalDto } from './dto/add-personal.dto';
 import { AddPersonalBulkDto } from './dto/add-personal-bulk.dto';
+import { RestockDto } from './dto/restock.dto';
 import { ReceiveFromSupplierDto } from './dto/receive-from-supplier.dto';
 import { ConsignToDebtorDto } from './dto/consign-to-debtor.dto';
 import { InventoryFilterDto } from './dto/inventory-filter.dto';
@@ -73,6 +74,24 @@ export class InventoryController {
     @Body() dto: AddPersonalBulkDto,
   ) {
     return this.inventoryService.addPersonalBulk(ctx, dto);
+  }
+
+  @Post('restock')
+  @AllowedFor('OWNER', 'FULL_EMPLOYEE')
+  @RequiresService('inventory.add_personal')
+  @ApiOperation({
+    summary: 'Restock existing products with your own money, at the existing prices or new ones',
+    description:
+      'Adds quantity to existing simple products in one atomic transaction. Without `priceChange` ' +
+      'the server applies the product\'s current buying/selling prices and pricing percentages. ' +
+      'With `priceChange` (owner only) the new prices apply to the restocked lot, and the new ' +
+      'selling price also applies to all remaining own stock of that product.',
+  })
+  @ApiResponse({ status: 201, description: 'Restocked inventory entries' })
+  @ApiResponse({ status: 403, description: 'An employee tried to change prices' })
+  @ApiResponse({ status: 404, description: 'Product is not in your own stock yet' })
+  restock(@CurrentActorContext() ctx: ActorContext, @Body() dto: RestockDto) {
+    return this.inventoryService.restock(ctx, dto);
   }
 
   @Post('receive')

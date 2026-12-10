@@ -14,6 +14,7 @@ import { breakdownQuantity, formatBreakdown, formatDate, getErrorMessage } from 
 import { useConfirm } from '../../../components/ui/ConfirmDialog';
 import { useToast } from '../../../components/ui/Toast';
 import { useT } from '../../../lib/i18n';
+import { Button } from '../../../components/ui/Button';
 
 type Tab = 'volume' | 'approve' | 'handover';
 
@@ -70,19 +71,13 @@ export default function MyCustodyPanel() {
             ['handover', t.custodyMine.tabHandover],
           ] as const
         ).map(([key, label]) => (
-          <button
+          <Button variant="pill" active={tab === key}
             key={key}
             onClick={() => setTab(key)}
-            className="px-4 py-2 text-sm rounded-lg transition-colors"
-            style={
-              tab === key
-                ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                : { color: 'var(--muted)' }
-            }
           >
             {label}
             {key === 'approve' && overview?.pendingSaleCount ? ` (${overview.pendingSaleCount})` : ''}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -196,20 +191,18 @@ function VolumeTab({
                   {t.custodyMine.takeItWarning}
                 </div>
                 <div className="flex gap-2 mt-3">
-                  <button
-                    className="btn btn-primary"
+                  <Button variant="primary"
                     disabled={accept.isPending}
                     onClick={() => accept.mutate(i.id)}
                   >
                     {t.custodyMine.takeIt}
-                  </button>
-                  <button
-                    className="btn btn-secondary"
+                  </Button>
+                  <Button variant="secondary"
                     disabled={refuse.isPending}
                     onClick={() => onRefuse(i.id)}
                   >
                     {t.custodyMine.refuse}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ))}
@@ -336,13 +329,13 @@ function ApproveTab() {
         </label>
       </div>
 
-      <button
-        className="btn btn-primary mt-4"
+      <Button variant="primary"
+        className="mt-4"
         disabled={!reviewed || approve.isPending}
         onClick={() => approve.mutate()}
       >
         {approve.isPending ? t.custodyMine.approving : `${t.custodyMine.approve} ${sales.length}`}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -534,13 +527,13 @@ function HandoverTab() {
           {t.custodyMine.fullReturnWarning}
         </div>
 
-        <button
-          className="btn btn-primary w-full"
+        <Button variant="primary"
+          className="w-full"
           disabled={blocked || submit.isPending}
           onClick={() => submit.mutate()}
         >
           {submit.isPending ? t.custodyMine.handingOver : t.custodyMine.handOver}
-        </button>
+        </Button>
       </div>
     </div>
   );

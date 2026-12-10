@@ -24,6 +24,7 @@ import SendTransferDialog from './SendTransferDialog';
 import TransferDetail from './TransferDetail';
 import PayBranchDialog from './PayBranchDialog';
 import { PaymentStatusPill, TransferStatusPill } from './StatusPills';
+import { Button } from '../../../components/ui/Button';
 
 type Tab = 'incoming' | 'outgoing' | 'balances';
 
@@ -136,6 +137,19 @@ function BranchTransfersView() {
   const opened = rows.find((r) => r.id === openId) ?? null;
 
   const unitsOf = (tr: BranchTransfer): number => tr.items.reduce((n, i) => n + i.quantity, 0);
+  /** "4 ctn + 3 pcs (115 pcs)": full cartons + loose pieces over the lines, each split by its own carton size. */
+  const qtyOf = (tr: BranchTransfer): string => {
+    let cartons = 0;
+    let loose = 0;
+    for (const i of tr.items) {
+      if (i.piecesPerCarton && i.piecesPerCarton > 0) {
+        cartons += Math.floor(i.quantity / i.piecesPerCarton);
+        loose += i.quantity % i.piecesPerCarton;
+      } else loose += i.quantity;
+    }
+    const b = t.branchTransfers;
+    return cartons > 0 ? `${b.ctnPcs(cartons, loose)} (${b.pcsTotal(unitsOf(tr))})` : b.pcsTotal(unitsOf(tr));
+  };
 
   return (
     <div className="page-content">
@@ -145,9 +159,9 @@ function BranchTransfersView() {
           <p className="page-sub">{t.branchTransfers.subtitle}</p>
         </div>
         {canWrite && (
-          <button className="btn btn-primary" onClick={() => setSending(true)}>
+          <Button variant="primary" onClick={() => setSending(true)}>
             {t.branchTransfers.send}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -189,18 +203,13 @@ function BranchTransfersView() {
               ['balances', t.branchTransfers.tabBalances],
             ] as const)
         ).map(([key, label]) => (
-          <button
+          <Button variant="pill" active={tab === key}
             key={key}
             onClick={() => setTab(key)}
-            className="px-4 py-2 text-sm rounded-lg transition-colors whitespace-nowrap"
-            style={
-              tab === key
-                ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                : { color: 'var(--muted)' }
-            }
+            className="whitespace-nowrap"
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -239,7 +248,7 @@ function BranchTransfersView() {
                         {tr.items.map((i) => (i.variantLabel ? `${i.productName} ${i.variantLabel}` : i.productName)).join(', ')}
                       </div>
                       <div className="text-xs" style={{ color: 'var(--muted)' }}>
-                        {t.branchTransfers.itemsSummary(tr.items.length, unitsOf(tr))}
+                        {t.branchTransfers.itemsSummaryQty(tr.items.length, qtyOf(tr))}
                       </div>
                     </td>
                     <td className="text-right tabular-nums">{fmt(tr.totalValue)}</td>
@@ -306,9 +315,9 @@ function BranchTransfersView() {
                           <td className="text-right tabular-nums font-semibold">{fmt(b.outstanding)}</td>
                           <td className="text-right">
                             {canWrite && weOwe && Number(b.outstanding) > 0 && (
-                              <button className="btn btn-primary text-xs" onClick={() => setPaying(b)}>
+                              <Button variant="primary" className="text-xs" onClick={() => setPaying(b)}>
                                 {t.branchTransfers.pay}
-                              </button>
+                              </Button>
                             )}
                           </td>
                         </tr>
@@ -362,13 +371,17 @@ function BranchTransfersView() {
                           <td className="text-right whitespace-nowrap">
                             {toConfirm && (
                               <div className="flex gap-1 justify-end">
-                                <button
-                                  className="btn btn-ghost text-xs"
+                                <Button variant="ghost"
+                                  className="text-xs"
                                   disabled={rejectPay.isPending || confirmPay.isPending}
                                   onClick={async () => {
                                     const ok = await confirm({
                                       title: t.branchTransfers.rejectPaymentTitle,
                                       description: t.branchTransfers.rejectPaymentBody,
+                                      highlights: [
+                                        { label: t.confirm.fieldFrom, value: p.fromShop.name },
+                                        { label: t.confirm.fieldAmount, value: formatPaid(p), emphasis: true },
+                                      ],
                                       confirmLabel: t.branchTransfers.rejectPayment,
                                       variant: 'danger',
                                     });
@@ -376,21 +389,26 @@ function BranchTransfersView() {
                                   }}
                                 >
                                   {t.branchTransfers.rejectPayment}
-                                </button>
-                                <button
-                                  className="btn btn-primary text-xs"
+                                </Button>
+                                <Button variant="primary"
+                                  className="text-xs"
                                   disabled={rejectPay.isPending || confirmPay.isPending}
                                   onClick={async () => {
                                     const ok = await confirm({
                                       title: t.branchTransfers.confirmPaymentTitle,
-                                      description: t.branchTransfers.confirmPaymentBody(formatPaid(p), p.fromShop.name),
+                                      description: t.branchTransfers.confirmPaymentLead,
+                                      highlights: [
+                                        { label: t.confirm.fieldFrom, value: p.fromShop.name },
+                                        { label: t.confirm.fieldAmount, value: formatPaid(p), emphasis: true },
+                                      ],
                                       confirmLabel: t.branchTransfers.confirmPayment,
+                                      variant: 'success',
                                     });
                                     if (ok) confirmPay.mutate(p.id);
                                   }}
                                 >
                                   {t.branchTransfers.confirmPayment}
-                                </button>
+                                </Button>
                               </div>
                             )}
                           </td>

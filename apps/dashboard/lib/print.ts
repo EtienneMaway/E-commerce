@@ -79,6 +79,19 @@ export function buildDocumentHtml(opts: DocumentOptions): string {
     background: #f0f0f0;
     color: #333;
   }
+  /* One block per product: number = where it starts, dashed rule = where it ends. */
+  .items { margin: 2px 0; }
+  .item { padding: 7px 0 8px; border-bottom: 1px dashed #888; break-inside: avoid; page-break-inside: avoid; }
+  .item:last-child { border-bottom: none; }
+  .item-head { display: flex; align-items: baseline; gap: 6px; }
+  .item-no {
+    flex-shrink: 0; min-width: 18px; height: 18px; padding: 0 4px; border: 1px solid #111; border-radius: 9px;
+    font-size: 10px; font-weight: bold; text-align: center; line-height: 16px;
+  }
+  .item-name { flex: 1; font-weight: bold; overflow-wrap: anywhere; }
+  .item-amt { flex-shrink: 0; font-weight: bold; white-space: nowrap; }
+  .item-sub { padding-left: 24px; font-size: 11px; color: #333; margin-top: 2px; }
+  .muted { color: #777; font-weight: normal; }
   .footer { text-align: center; color: #999; font-size: 10px; margin-top: 20px; }
   @media print {
     body { padding: 0; }

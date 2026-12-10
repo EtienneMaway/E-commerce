@@ -8,6 +8,7 @@ import { QK } from '../../../lib/query-keys';
 import { useFormatCurrency } from '../../../lib/currency';
 import { useT } from '../../../lib/i18n';
 import { usePermissions } from '../../../lib/permissions';
+import { Button } from '../../../components/ui/Button';
 
 type RoleFilter = 'ALL' | 'DEBTOR' | 'SUPPLIER';
 type Role = 'DEBTOR' | 'SUPPLIER' | 'BOTH';
@@ -91,30 +92,24 @@ export default function ExternalContactsPage() {
           </p>
         </div>
         {can('external_contacts.manage') && (
-          <button
+          <Button variant="primary"
             onClick={() => setShowCreate(true)}
-            className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-            style={{ background: 'var(--primary)' }}
           >
             {t.externalContacts.addContact}
-          </button>
+          </Button>
         )}
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 p-1 rounded-xl mb-5 w-fit" style={{ background: 'var(--muted)' }}>
+      <div className="flex gap-1.5 mb-5 flex-wrap">
         {filterTabs.map(({ key, label }) => (
-          <button
+          <Button variant="pill"
             key={key}
+            active={filter === key}
             onClick={() => setFilter(key)}
-            className="px-4 py-1.5 rounded-lg text-sm font-medium transition-all"
-            style={{
-              background: filter === key ? 'var(--card)' : 'transparent',
-              color: filter === key ? 'var(--foreground)' : 'var(--muted-foreground)',
-            }}
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 
@@ -214,38 +209,31 @@ export default function ExternalContactsPage() {
                 <label className="block text-xs font-medium mb-1" style={{ color: 'var(--muted-foreground)' }}>{t.externalContacts.fieldRole}</label>
                 <div className="flex gap-2">
                   {(['DEBTOR', 'SUPPLIER', 'BOTH'] as Role[]).map((r) => (
-                    <button
+                    <Button variant="pill" active={form.role === r}
                       key={r}
                       onClick={() => setForm((f) => ({ ...f, role: r }))}
-                      className="flex-1 py-2 rounded-lg text-xs font-semibold border transition-all"
-                      style={{
-                        background: form.role === r ? 'var(--primary)' : 'var(--muted)',
-                        color: form.role === r ? '#fff' : 'var(--muted-foreground)',
-                        borderColor: form.role === r ? 'var(--primary)' : 'var(--border)',
-                      }}
+                      className="flex-1"
                     >
                       {roleLabel[r]}
-                    </button>
+                    </Button>
                   ))}
                 </div>
               </div>
             </div>
             <div className="flex gap-3 mt-5">
-              <button
+              <Button variant="secondary"
                 onClick={() => setShowCreate(false)}
-                className="flex-1 py-2 rounded-lg text-sm font-medium border"
-                style={{ color: 'var(--muted-foreground)', borderColor: 'var(--border)' }}
+                className="flex-1"
               >
                 {t.externalContacts.cancel}
-              </button>
-              <button
+              </Button>
+              <Button variant="primary"
                 onClick={() => createMutation.mutate()}
                 disabled={!form.name.trim() || createMutation.isPending}
-                className="flex-1 py-2 rounded-lg text-sm font-medium text-white disabled:opacity-50"
-                style={{ background: 'var(--primary)' }}
+                className="flex-1"
               >
                 {createMutation.isPending ? t.externalContacts.creating : t.externalContacts.create}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

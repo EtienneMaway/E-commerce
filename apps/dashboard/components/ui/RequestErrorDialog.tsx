@@ -9,6 +9,7 @@ import {
   isNetworkError,
   isTimeoutError,
 } from '../../lib/utils';
+import { Button } from './Button';
 
 interface Props {
   /** The failed request's error, or null when closed. */
@@ -157,9 +158,9 @@ export function RequestErrorDialog({ error, onClose }: Props) {
           className="px-6 py-3 flex justify-end"
           style={{ background: 'var(--surface)', borderTop: '1px solid var(--border)' }}
         >
-          <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
+          <Button variant="primary" type="button" onClick={onClose} autoFocus>
             {t.common.close}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

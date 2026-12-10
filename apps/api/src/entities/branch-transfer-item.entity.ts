@@ -29,6 +29,15 @@ export class BranchTransferItem {
   @Column({ name: 'unit_cost', type: 'decimal', precision: 14, scale: 4 })
   unitCost: string;
 
+  @ApiPropertyOptional({
+    example: '50.0000',
+    description:
+      'Price per piece the receiving branch owes for this line (the given price). Null on transfers ' +
+      'sent before given prices existed — those were valued at unit_cost.',
+  })
+  @Column({ name: 'given_price', type: 'decimal', precision: 14, scale: 4, nullable: true })
+  givenPrice: string | null;
+
   @ApiPropertyOptional({ description: "Sending branch's size, for sized products" })
   @Column({ name: 'variant_id', type: 'uuid', nullable: true })
   variantId: string | null;

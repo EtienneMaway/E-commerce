@@ -10,11 +10,15 @@ export function branchTransfersStub(): {
   custodianHasPendingPayment: () => Promise<boolean>;
   custodianCashFc: () => Promise<{ paidOutFc: Decimal; receivedFc: Decimal }>;
   productInTransit: () => Promise<boolean>;
+  timedCashFlows: () => Promise<never[]>;
+  timedPaymentProfits: () => Promise<never[]>;
 } {
   return {
     custodyHasTransferInTransit: async () => false,
     custodianHasPendingPayment: async () => false,
     custodianCashFc: async () => ({ paidOutFc: new Decimal(0), receivedFc: new Decimal(0) }),
     productInTransit: async () => false,
+    timedCashFlows: async () => [],
+    timedPaymentProfits: async () => [],
   };
 }

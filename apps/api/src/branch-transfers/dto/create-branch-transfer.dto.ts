@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsDecimal,
   IsInt,
   IsOptional,
   IsPositive,
@@ -29,6 +30,17 @@ export class BranchTransferItemDto {
   @IsOptional()
   @IsUUID()
   variantId?: string;
+
+  @ApiPropertyOptional({
+    example: '12.5000',
+    description:
+      'New given price per piece (USD) — what the receiving branch owes. Owner only. Omit to give at ' +
+      'the price last used for this product and branch (first time: the buying price). Every line of ' +
+      'the same product must carry the same price.',
+  })
+  @IsOptional()
+  @IsDecimal({ decimal_digits: '1,4' })
+  givenPrice?: string;
 }
 
 export class CreateBranchTransferDto {

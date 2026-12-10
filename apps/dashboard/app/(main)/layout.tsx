@@ -23,6 +23,7 @@ import { usePermissions } from '../../lib/permissions';
 import { NAV_SERVICE, serviceForPath } from '../../lib/nav-services';
 import { RouteGuard } from '../../components/ui/RouteGuard';
 import { AppProviders } from './app-providers';
+import { Button } from '../../components/ui/Button';
 import './sidebar.css';
 
 const NAV_ICONS = [
@@ -90,6 +91,11 @@ const NAV_ICONS = [
   </svg>,
   <svg key="branch-transfers" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
     <path d="M3 7h13l-3-3"/><path d="M21 17H8l3 3"/>
+  </svg>,
+  <svg key="pending-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+    <rect x="3" y="8" width="18" height="13" rx="2"/>
+    <path d="M7 8V6a5 5 0 0 1 10 0v2"/>
+    <path d="M12 13v3"/>
   </svg>,
   <svg key="custody" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
     <path d="M12 2l8 3v6c0 4.5-3.2 8.6-8 11-4.8-2.4-8-6.5-8-11V5z"/>
@@ -161,14 +167,14 @@ function NavGroup({ group, activeHref }: { group: NavGroupNode; activeHref: stri
 
   return (
     <div className={`nav-group ${open ? 'is-open' : ''} ${containsActive ? 'has-active' : ''}`}>
-      <button type="button" onClick={toggle} className="nav-link nav-group-head group" aria-expanded={open}>
+      <Button variant="plain" type="button" onClick={toggle} className="nav-link nav-group-head group" aria-expanded={open}>
         <span className="nav-link-icon">{group.icon}</span>
         <span className="flex-1 text-left truncate">{group.label}</span>
         {!open && containsActive && <span className="nav-group-dot" aria-hidden />}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="nav-group-chevron w-3.5 h-3.5">
           <polyline points="6 9 12 15 18 9" />
         </svg>
-      </button>
+      </Button>
       <div className="nav-group-body">
         <div className="nav-group-inner">
           {group.items.map((item, i) => (
@@ -270,6 +276,11 @@ function MainShell({ children }: { children: React.ReactNode }) {
         // limits it to the owner and the person in charge.
         ...(shopCount > 1 || !can('custody.manage')
           ? [{ href: '/branch-transfers', label: t.nav.branchTransfers, icon: icon('branch-transfers') }]
+          : []),
+        // Goods already taken off the shelf for gives and branch sends that the
+        // other side hasn't answered yet. Shown to whoever can give or send.
+        ...(can('consignments.send') || can('custody.manage') || can('custody.hold')
+          ? [{ href: '/pending-out', label: t.nav.pendingOut, icon: icon('pending-out') }]
           : []),
         { href: '/pricing', label: t.nav.pricing, icon: icon('pricing') },
       ],
@@ -411,7 +422,7 @@ function MainShell({ children }: { children: React.ReactNode }) {
         className="fixed top-0 inset-x-0 z-40 flex items-center gap-3 px-4 h-14"
         style={{ background: 'var(--sidebar)', borderBottom: '1px solid rgba(var(--sidebar-fg-rgb),0.08)' }}
       >
-        <button
+        <Button variant="plain"
           onClick={() => setSidebarOpen((o) => !o)}
           className="p-2 rounded-lg flex-shrink-0 transition-colors"
           style={{ color: 'rgba(var(--sidebar-fg-rgb),0.7)' }}
@@ -428,7 +439,7 @@ function MainShell({ children }: { children: React.ReactNode }) {
               <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
             </svg>
           )}
-        </button>
+        </Button>
         {!sidebarOpen && (
           <div className="flex items-center gap-2">
             <KmbLogo size={28} />
@@ -541,7 +552,7 @@ function MainShell({ children }: { children: React.ReactNode }) {
             <span className="flex-1 text-left truncate">{t.nav.website}</span>
           </a>
 
-          <button
+          <Button variant="plain"
             onClick={() => { logout(); router.push('/login'); }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
             style={{ color: 'rgba(var(--sidebar-fg-rgb),0.5)' }}
@@ -553,7 +564,7 @@ function MainShell({ children }: { children: React.ReactNode }) {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 opacity-50 flex-shrink-0">
               <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
             </svg>
-          </button>
+          </Button>
         </div>
       </aside>
 

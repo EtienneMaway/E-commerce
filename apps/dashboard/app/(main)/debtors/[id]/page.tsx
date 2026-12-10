@@ -13,6 +13,7 @@ import { ActorPill } from '../../../../components/ui/ActorPill';
 import { useAuthStore } from '../../../../store/auth.store';
 import { useT } from '../../../../lib/i18n';
 import { usePermissions } from '../../../../lib/permissions';
+import { Button } from '../../../../components/ui/Button';
 
 interface InventoryRow {
   id: string;
@@ -124,9 +125,9 @@ export default function DebtorDetailPage({ params }: { params: Promise<{ id: str
           <div style={{ overflowX: 'auto' }}>
             <table className="w-full text-sm" style={{ minWidth: '540px' }}>
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+                <tr className="data-table-head-row">
                   {[t.debtors.colProduct, t.debtors.colAgreedPrice, t.debtors.colQty, t.debtors.colTotalValue, t.debtors.colAdded].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+                    <th key={h} className="data-table-head-cell">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -135,7 +136,7 @@ export default function DebtorDetailPage({ params }: { params: Promise<{ id: str
                   <tr><td colSpan={5} className="px-4 py-8 text-center" style={{ color: 'var(--muted)' }}>{t.debtors.noProductsConsigned}</td></tr>
                 ) : (
                   d.productsConsigned?.map((row, i) => (
-                    <tr key={row.id} style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}>
+                    <tr key={row.id} className="data-table-row" style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           <span className="font-medium" style={{ color: 'var(--foreground)' }}>
@@ -173,9 +174,9 @@ export default function DebtorDetailPage({ params }: { params: Promise<{ id: str
           <div style={{ overflowX: 'auto' }}>
             <table className="w-full text-sm" style={{ minWidth: '560px' }}>
               <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid var(--border)' }}>
+                <tr className="data-table-head-row">
                   {[t.debtors.colDate, t.debtors.colAmountReceived, t.debtors.colNote, t.debtors.colStatus, t.debtors.colBalanceAfter, ''].map((h, i) => (
-                    <th key={i} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{h}</th>
+                    <th key={i} className="data-table-head-cell">{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -184,7 +185,7 @@ export default function DebtorDetailPage({ params }: { params: Promise<{ id: str
                   <tr><td colSpan={6} className="px-4 py-8 text-center" style={{ color: 'var(--muted)' }}>{t.debtors.noPayments}</td></tr>
                 ) : (
                   d.payments.map((row, i) => (
-                    <tr key={row.id} style={{ background: i % 2 === 0 ? 'var(--card)' : '#FAFAFA', borderBottom: '1px solid var(--border)' }}>
+                    <tr key={row.id} className="data-table-row" style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}>
                       <td className="px-4 py-3 text-xs" style={{ color: 'var(--muted)' }}>
                         <div className="flex flex-col gap-0.5">
                           <span>{formatDate(row.date)}</span>
@@ -213,26 +214,24 @@ export default function DebtorDetailPage({ params }: { params: Promise<{ id: str
                       <td className="px-4 py-3">
                         {row.status === 'PENDING' && can('debtors.collect') && (
                           <div className="flex items-center gap-2">
-                            <button
+                            <Button variant="primary"
                               onClick={() => approveMutation.mutate(row.id)}
                               disabled={approveMutation.isPending || rejectMutation.isPending}
-                              className="btn btn-primary"
                               style={{ fontSize: '12px', padding: '5px 14px', whiteSpace: 'nowrap' }}
                             >
                               {approveMutation.isPending && approveMutation.variables === row.id
                                 ? t.debtors.approving
                                 : t.debtors.approveBtn}
-                            </button>
-                            <button
+                            </Button>
+                            <Button variant="secondary"
                               onClick={() => rejectMutation.mutate(row.id)}
                               disabled={approveMutation.isPending || rejectMutation.isPending}
-                              className="btn"
                               style={{ fontSize: '12px', padding: '5px 14px', whiteSpace: 'nowrap', background: 'var(--danger-light)', color: 'var(--danger)', border: '1px solid rgba(var(--danger-rgb),0.2)' }}
                             >
                               {rejectMutation.isPending && rejectMutation.variables === row.id
                                 ? t.debtors.rejecting
                                 : t.debtors.rejectBtn}
-                            </button>
+                            </Button>
                           </div>
                         )}
                       </td>

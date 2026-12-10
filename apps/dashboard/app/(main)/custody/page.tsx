@@ -22,6 +22,7 @@ import HandoverDetail from './HandoverDetail';
 import AppointPanel from './AppointPanel';
 import VolumePanel from './VolumePanel';
 import MyCustodyPanel from './MyCustodyPanel';
+import { Button } from '../../../components/ui/Button';
 
 type Tab = 'volume' | 'handovers';
 
@@ -105,8 +106,10 @@ function OwnerCustodyPanel() {
   const onClose = async (c: StockCustody): Promise<void> => {
     const ok = await confirm({
       title: t.custody.endTitle,
-      description: t.custody.endBody,
+      highlights: [{ label: t.confirm.fieldInCharge, value: c.custodian?.name || (c.custodian?.username ? `@${c.custodian.username}` : '—') }],
+      warning: t.custody.endBody,
       confirmLabel: t.custody.endCustody,
+      variant: 'warning',
     });
     if (ok) close.mutate(c.id);
   };
@@ -127,18 +130,12 @@ function OwnerCustodyPanel() {
             ['handovers', t.custody.tabHandovers],
           ] as const
         ).map(([key, label]) => (
-          <button
+          <Button variant="pill" active={tab === key}
             key={key}
             onClick={() => setTab(key)}
-            className="px-4 py-2 text-sm rounded-lg transition-colors"
-            style={
-              tab === key
-                ? { background: 'rgba(var(--primary-rgb), 0.12)', color: 'var(--primary)' }
-                : { color: 'var(--muted)' }
-            }
           >
             {label}
-          </button>
+          </Button>
         ))}
       </div>
 

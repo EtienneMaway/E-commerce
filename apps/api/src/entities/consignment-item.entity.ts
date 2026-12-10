@@ -3,11 +3,13 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ConsignmentRequest } from './consignment-request.entity';
 import { User } from './user.entity';
+import { ConsignmentLotDraw } from './consignment-lot-draw.entity';
 
 @Entity('consignment_items')
 export class ConsignmentItem {
@@ -106,4 +108,8 @@ export class ConsignmentItem {
    * so the recipient can see which size each consigned line is, without a column.
    */
   variantLabel?: string | null;
+
+  /** Lots this line drew from at give time (escrow). Empty on gives made before escrow existed. */
+  @OneToMany(() => ConsignmentLotDraw, (d) => d.item, { cascade: true })
+  draws: ConsignmentLotDraw[];
 }

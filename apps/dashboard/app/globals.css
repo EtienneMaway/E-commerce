@@ -404,6 +404,108 @@ body {
   transform: translateY(-1px);
 }
 
+/* Sizes and the extra variants used by components/ui/Button.tsx. */
+.btn-sm { font-size: 12px; padding: 5px 12px; border-radius: 8px; gap: 4px; }
+.btn-lg { font-size: 14px; padding: 10px 20px; border-radius: 12px; }
+.btn-icon { padding: 6px; min-width: 32px; min-height: 32px; line-height: 1; }
+.btn-icon.btn-sm { padding: 4px; min-width: 26px; min-height: 26px; }
+.btn.is-active.btn-secondary,
+.btn.is-active.btn-ghost {
+  background: rgba(var(--primary-rgb), 0.1);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.btn-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--primary);
+  text-underline-offset: 3px;
+}
+.btn-link:not(:disabled):hover { text-decoration: underline; }
+.btn-tone-danger,
+.btn-tone-danger:hover { color: var(--danger); }
+.btn-ghost.btn-tone-danger:hover { background: var(--danger-light); }
+/* `.btn-plain` (Button variant="plain") deliberately adds no styling: the element keeps its own classes. */
+.btn-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: btn-spin 0.7s linear infinite;
+}
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* Click ripple (Button.tsx `ripple()`): a faint circle in the button's own text
+   colour — white on solid buttons, theme colour on light ones. Only transform
+   and opacity animate, so it stays on the GPU. In a layer so Tailwind utilities
+   on a button (e.g. `absolute`) still win over `position: relative`. */
+@layer components {
+  .btn-has-ripple { position: relative; overflow: hidden; }
+}
+.btn-ripple {
+  position: absolute;
+  border-radius: 50%;
+  background: currentColor;
+  pointer-events: none;
+  transform: scale(0);
+  opacity: 0.28;
+  animation: btn-ripple 450ms ease-out forwards;
+}
+@keyframes btn-ripple { to { transform: scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .btn-ripple { display: none; } }
+
+/* ─── Every clickable control: pointer + hover feedback ───────────────────────
+   Tailwind v4's preflight gives <button> the default arrow cursor, so only
+   `.btn` buttons showed a hand. These rules give every interactive control the
+   pointer, a not-allowed cursor when disabled, and — for buttons that don't use
+   `.btn` (pills, tabs, icon and text buttons) — a subtle, uniform hover/press
+   response. `.btn` keeps its own richer hover above. Unlayered on purpose: a
+   few legacy buttons set `cursor` inline and still win. */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='tab'],
+[role='switch'],
+[role='menuitem'],
+[role='option'],
+select:not(:disabled),
+summary,
+label[for],
+input[type='checkbox']:not(:disabled),
+input[type='radio']:not(:disabled),
+input[type='file']:not(:disabled),
+input[type='range']:not(:disabled) {
+  cursor: pointer;
+}
+button:disabled,
+[role='button'][aria-disabled='true'],
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+button:not(.btn):not(.toggle-switch):not(.pill):not(:disabled),
+[role='button']:not(.btn):not([aria-disabled='true']) {
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+button:not(.btn):not(.toggle-switch):not(.pill):not(:disabled):hover,
+[role='button']:not(.btn):not([aria-disabled='true']):hover {
+  opacity: 0.82;
+}
+button:not(.btn):not(.toggle-switch):not(:disabled):active,
+[role='button']:not(.btn):not([aria-disabled='true']):active {
+  transform: scale(0.97);
+}
+button:not(.btn):not(.toggle-switch):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
 /* ─── Form inputs ───────────────────────────────────────────────────────────── */
 
 .input {
@@ -471,6 +573,35 @@ body {
 }
 
 /* ─── Table ─────────────────────────────────────────────────────────────────── */
+
+/* Confirmation popup (components/ui/ConfirmDialog.tsx): quick fade + lift. */
+@keyframes confirm-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes confirm-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+.confirm-backdrop { animation: confirm-fade 140ms ease-out; }
+.confirm-panel { animation: confirm-pop 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .confirm-backdrop, .confirm-panel { animation: none; } }
+
+/* Plain <table className="data-table"> (branch transfers, custody): the same
+   look as the .data-table-* classes below. In a layer so utilities on a cell
+   (text-right, tabular-nums…) still win. */
+@layer components {
+  .data-table { border-collapse: collapse; }
+  .data-table thead tr { background: var(--surface); border-bottom: 1px solid var(--border); }
+  .data-table th {
+    padding: 11px 16px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .data-table td { padding: 12px 16px; font-size: 13px; color: var(--foreground); }
+  .data-table tbody tr { border-bottom: 1px solid var(--border-subtle); transition: background-color 0.15s ease; }
+  .data-table tbody tr:last-child { border-bottom: none; }
+  .data-table tbody tr:hover { background: var(--surface); }
+}
 
 .data-table-wrap {
   border-radius: 16px;
