@@ -184,8 +184,23 @@ export default function BranchTransfersScreen() {
       { text: t.branchTransfers.confirmPayment, onPress: () => confirmPay.mutate(p.id) },
     ]);
 
+  /** Cartons + loose pieces for one line ("4 ctn + 3 pcs"); pieces only without a carton size. */
+  const lineQty = (qty: number, ppc: number | null | undefined): { main: string; total: string | null } => {
+    const b = t.branchTransfers;
+    if (!ppc || ppc <= 0 || qty < ppc) return { main: b.pcsTotal(qty), total: null };
+    return { main: b.ctnPcs(Math.floor(qty / ppc), qty % ppc), total: b.pcsTotal(qty) };
+  };
+
   const renderTransfer = (tr: BranchTransfer) => {
     const units = tr.items.reduce((n, i) => n + i.quantity, 0);
+    // Whole transfer: full cartons + loose pieces, each line split by its own carton size.
+    const boxes = tr.items.reduce(
+      (acc, i) =>
+        i.piecesPerCarton && i.piecesPerCarton > 0
+          ? { c: acc.c + Math.floor(i.quantity / i.piecesPerCarton), l: acc.l + (i.quantity % i.piecesPerCarton) }
+          : { c: acc.c, l: acc.l + i.quantity },
+      { c: 0, l: 0 },
+    );
     const inTransit = tr.status === 'IN_TRANSIT';
     const canReceive = inTransit && tr.toShopId === currentShopId;
     const canCancel = inTransit && tr.fromShopId === currentShopId;
@@ -197,7 +212,10 @@ export default function BranchTransfersScreen() {
               {tab === 'incoming' ? t.branchTransfers.fromBranch(tr.fromShop.name) : t.branchTransfers.toBranch(tr.toShop.name)}
             </Text>
             <Text className="text-muted text-xs mt-0.5">
-              {formatDate(tr.sentAt)} · {t.branchTransfers.units(units)}
+              {formatDate(tr.sentAt)} ·{' '}
+              {boxes.c > 0
+                ? `${t.branchTransfers.ctnPcs(boxes.c, boxes.l)} (${t.branchTransfers.pcsTotal(units)})`
+                : t.branchTransfers.units(units)}
             </Text>
           </View>
           <Text className={`px-2 py-0.5 rounded-md text-xs overflow-hidden ${STATUS_CLASS[tr.status]}`}>
@@ -210,7 +228,15 @@ export default function BranchTransfersScreen() {
               {i.productName}
               {i.variantLabel ? ` — ${i.variantLabel}` : ''}
             </Text>
-            <Text className="text-text text-sm">× {i.quantity}</Text>
+            {(() => {
+              const q = lineQty(i.quantity, i.piecesPerCarton);
+              return (
+                <View className="items-end">
+                  <Text className="text-text text-sm font-semibold">× {q.main}</Text>
+                  {q.total ? <Text className="text-muted text-[11px]">{q.total}</Text> : null}
+                </View>
+              );
+            })()}
           </View>
         ))}
         <View className="flex-row justify-between mt-2 pt-2 border-t border-border">

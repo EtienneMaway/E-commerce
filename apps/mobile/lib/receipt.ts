@@ -103,6 +103,96 @@ export function formatCartonInfoLine(item: ReceiptItem): string {
   return `${formatFc(cartonPrice)} / ctn (${ppc} pcs)`;
 }
 
+/**
+ * One product as a framed block — the same on the 80mm HTML, ESC/POS and the
+ * handover/received-goods slips (identical design to the dashboard's
+ * thermal receipt):
+ *   1. Jus ice 180ml            11 995 FC
+ *      4 ctn + 2 pcs (114 pcs)
+ *      Carton (28 pcs): 9 408 FC
+ *      Piece: 336 FC
+ * The number marks where a record starts; a dashed rule follows it.
+ */
+export interface ItemBlock {
+  readonly title: string;
+  /** Right-aligned figure on the title line; '' for none (e.g. returned goods). */
+  readonly total: string;
+  readonly details: readonly string[];
+}
+
+export interface BlockInput {
+  readonly name: string;
+  readonly qty: number;
+  readonly piecesPerCarton?: number | null;
+  /** Price per piece in FC; omit to print no price lines. */
+  readonly unitPriceFc?: number | null;
+  readonly totalFc?: number | null;
+  readonly cartonPriceFc?: number;
+  /** Carton count the sale recorded; else derived from qty ÷ carton size. */
+  readonly cartons?: number;
+  readonly extraPieces?: number;
+  /** Extra line under the details (e.g. a rejection reason). */
+  readonly note?: string | null;
+}
+
+export function productBlock(b: BlockInput, index: number): ItemBlock {
+  const ppc = b.piecesPerCarton && b.piecesPerCarton > 0 ? b.piecesPerCarton : 0;
+  const cartons = ppc ? (b.cartons ?? Math.floor(b.qty / ppc)) : 0;
+  const loose = ppc ? (b.cartons !== undefined ? b.extraPieces ?? 0 : b.qty % ppc) : b.qty;
+  const details = [cartons > 0 ? `${cartons} ctn${loose ? ` + ${loose} pcs` : ''} (${b.qty} pcs)` : `${b.qty} pcs`];
+  if (b.unitPriceFc != null) {
+    if (ppc) details.push(`Carton (${ppc} pcs): ${formatFc(b.cartonPriceFc ?? b.unitPriceFc * ppc)}`);
+    details.push(`Pièce: ${formatFc(b.unitPriceFc)}`);
+  }
+  if (b.note) details.push(b.note);
+  return {
+    title: `${index + 1}. ${b.name}`,
+    total: b.totalFc != null ? formatFc(b.totalFc) : '',
+    details,
+  };
+}
+
+/** Sale receipt line → block. */
+export function itemBlock(item: ReceiptItem, index: number): ItemBlock {
+  return productBlock(
+    {
+      name: item.productName,
+      qty: item.qty,
+      piecesPerCarton: item.piecesPerCarton,
+      unitPriceFc: item.unitPriceFc,
+      totalFc: item.totalFc,
+      cartonPriceFc: item.cartonPriceFc,
+      cartons: item.cartons,
+      extraPieces: item.extraPieces,
+    },
+    index,
+  );
+}
+
+/** HTML for a list of blocks (80mm receipts and slips share the CSS classes). */
+export function blocksHtml(blocks: readonly ItemBlock[]): string {
+  return blocks
+    .map(
+      (b) => `
+        <div class="row item">
+          <div class="line">
+            <span class="name">${escapeHtml(b.title)}</span>
+            ${b.total ? `<span class="total">${b.total}</span>` : ''}
+          </div>
+          ${b.details.map((d) => `<div class="line unit"><span class="detail">${escapeHtml(d)}</span></div>`).join('')}
+        </div>`,
+    )
+    .join('');
+}
+
+/** CSS for `blocksHtml` — one framed block per record. */
+export const BLOCK_CSS = `
+    .row.item { padding: 1.4mm 0 1.6mm; border-bottom: 1px dashed #777; margin: 0; }
+    .row.item:last-child { border-bottom: none; }
+    .line .detail { padding-left: 4mm; }
+    .line .total { white-space: nowrap; font-weight: 700; }
+    .line.unit { font-size: 10.5px; color: #333; }`;
+
 export function formatFc(value: number): string {
   return new Intl.NumberFormat('fr-CD').format(Math.round(value)) + ' FC';
 }
@@ -132,26 +222,7 @@ export function escapeHtml(s: string): string {
  * real receipt would print.
  */
 export function buildHtml(data: ReceiptData): string {
-  const itemRows = data.items
-    .map((item) => {
-      const total = formatFc(item.totalFc);
-      const unit = formatFc(item.unitPriceFc);
-      const packaging = formatPackagingLine(item);
-      const cartonInfo = formatCartonInfoLine(item);
-      return `
-        <div class="row item">
-          <div class="line">
-            <span class="name">${escapeHtml(item.productName)}</span>
-            <span class="total">${total}</span>
-          </div>
-          ${packaging ? `<div class="line unit"><span>&nbsp;&nbsp;${escapeHtml(packaging)}</span></div>` : ''}
-          <div class="line unit">
-            <span>&nbsp;&nbsp;${item.qty} × ${unit}</span>
-          </div>
-          ${cartonInfo ? `<div class="line unit"><span>&nbsp;&nbsp;${escapeHtml(cartonInfo)}</span></div>` : ''}
-        </div>`;
-    })
-    .join('');
+  const itemRows = blocksHtml(data.items.map((item, i) => itemBlock(item, i)));
 
   const businessLine = data.businessName
     ? escapeHtml(data.businessName)
@@ -252,6 +323,7 @@ export function buildHtml(data: ReceiptData): string {
       font-size: 10.5px;
       color: #444;
     }
+    ${BLOCK_CSS}
     .total-row {
       display: flex;
       justify-content: space-between;

@@ -368,6 +368,9 @@ export interface MiniSettlementSummary {
    *  and booked on the owner's books when approved. */
   expenses?: { category: string; description: string | null; amount: string }[];
   /** Unsold lines being returned to the owner. */
+  /** What this handover's expense % applied to: PROFIT (expenses from the mini's
+   *  markup, full cash handed over) or SOLD (older: expenses netted the cash). */
+  expenseAllowanceBasis?: 'SOLD' | 'PROFIT';
   items: {
     id: string;
     productName: string;
@@ -445,9 +448,13 @@ export const miniSettlementsApi = {
  * the budget grows as they sell. All figures FC. The cap always applies.
  */
 export interface MiniExpenseAllowance {
-  /** Always set — 2% by default until the employer changes it. */
+  /** Share of the mini's PROFIT they may spend — 30% by default, set by the employer. */
   pct: string;
+  /** What `pct` applies to (older servers omit it: then it was a share of sales). */
+  basis?: 'PROFIT';
   soldFc: string;
+  /** The mini's profit this cycle (sold above the agreed price), FC. */
+  profitFc?: string;
   allowanceFc: string;
   spentFc: string;
   remainingFc: string;
@@ -490,8 +497,12 @@ export interface MiniStats {
   iOweFc: string;
   cashForSoldFc: string;
   profitMadeFc: string;
-  /** Pending expenses in the window to deduct from the cash to hand over (FC). */
+  /** Pending expenses in the window (FC) — paid from the mini's profit. */
   expensesFc: string;
+  /** false on current servers: expenses no longer reduce the cash to hand over. */
+  expensesDeducted?: boolean;
+  /** profitMadeFc − expensesFc. */
+  profitKeptFc?: string;
   soldUnits: number;
 }
 
@@ -519,7 +530,11 @@ export interface HandoverPreview {
   profitMade: string; // USD
   cashForSoldFc: string; // FC (each sale at its locked rate) — what the app shows
   profitMadeFc: string; // FC
-  expensesFc: string; // FC
+  expensesFc: string; // FC — paid from the mini's profit
+  /** false on current servers: expenses no longer reduce the cash to hand over. */
+  expensesDeducted?: boolean;
+  /** profitMadeFc − expensesFc. */
+  profitKeptFc?: string;
   expenses: { category: string; description: string | null; amount: string }[]; // amount FC
   /**
    * Sales voided as mistakes during this cycle. They owe nothing — their pieces
@@ -984,6 +999,8 @@ export interface BranchTransferItem {
   givenPrice?: string | null;
   variantId: string | null;
   variantLabel: string | null;
+  /** Pieces per carton for this line (null when the product has no carton size). */
+  piecesPerCarton?: number | null;
 }
 
 export interface BranchTransfer {

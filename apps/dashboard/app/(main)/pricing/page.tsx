@@ -189,6 +189,7 @@ function PricingRow({
                 const ok = await confirm({
                   title: t.confirm.deleteStandardPriceTitle,
                   description: t.confirm.deleteStandardPriceDesc(row.productName),
+                  highlights: [{ label: t.confirm.fieldProduct, value: row.productName }],
                   confirmLabel: t.confirm.delete,
                   variant: 'danger',
                 });

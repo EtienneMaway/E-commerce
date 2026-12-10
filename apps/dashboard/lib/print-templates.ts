@@ -18,6 +18,63 @@ function fmtDate(d: string): string {
   return `${dd}/${mm}/${yyyy}`;
 }
 
+/** Words the product blocks print (EN defaults; callers pass the current language). */
+export interface ItemLabels {
+  carton: string;
+  piece: string;
+  ctn: string;
+  pcs: string;
+}
+const DEFAULT_ITEM_LABELS: ItemLabels = { carton: 'Carton', piece: 'Piece', ctn: 'ctn', pcs: 'pcs' };
+
+export interface PrintItem {
+  productName: string;
+  /** Size of a sized product, printed after the name. */
+  sizeLabel?: string | null;
+  quantity: number;
+  /** Price per piece. */
+  unitPrice: string;
+  /** Line total; defaults to unitPrice × quantity. */
+  amount?: string;
+  piecesPerCarton?: number | null;
+}
+
+/**
+ * One framed block per product so a reader sees where each record starts (its
+ * number) and ends (the dashed rule):
+ *   1  Name — size                           $total
+ *      2 ctn + 2 pcs (18 pcs)
+ *      Carton (8 pcs): $x · Piece: $y
+ * Products without a carton size print pieces and the piece price only.
+ */
+function productBlocksHtml(items: PrintItem[], fmt: (v: string | number) => string, labels?: Partial<ItemLabels>): string {
+  const L = { ...DEFAULT_ITEM_LABELS, ...labels };
+  return `<div class="items">${items
+    .map((it, i) => {
+      const unit = parseFloat(it.unitPrice) || 0;
+      const amount = it.amount ?? (unit * it.quantity).toFixed(4);
+      const ppc = it.piecesPerCarton && it.piecesPerCarton > 0 ? it.piecesPerCarton : 0;
+      const cartons = ppc ? Math.floor(it.quantity / ppc) : 0;
+      const loose = ppc ? it.quantity % ppc : it.quantity;
+      const qty = cartons > 0
+        ? `${cartons} ${L.ctn}${loose ? ` + ${loose} ${L.pcs}` : ''} <span class="muted">(${it.quantity} ${L.pcs})</span>`
+        : `${it.quantity} ${L.pcs}`;
+      const prices = ppc
+        ? `${L.carton} (${ppc} ${L.pcs}): <b>${fmt((unit * ppc).toFixed(4))}</b> &middot; ${L.piece}: <b>${fmt(it.unitPrice)}</b>`
+        : `${L.piece}: <b>${fmt(it.unitPrice)}</b>`;
+      return `<div class="item">
+        <div class="item-head">
+          <span class="item-no">${i + 1}</span>
+          <span class="item-name">${esc(cap(it.productName))}${it.sizeLabel ? ` <span class="muted">— ${esc(it.sizeLabel)}</span>` : ''}</span>
+          <span class="item-amt">${fmt(amount)}</span>
+        </div>
+        <div class="item-sub">${qty}</div>
+        <div class="item-sub">${prices}</div>
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
 /* ── Types for each template ───────────────────────────────────────────── */
 
 export interface ConsignmentPrintData {
@@ -26,9 +83,10 @@ export interface ConsignmentPrintData {
   status: string;
   note: string | null;
   createdAt: string;
-  items: { productName: string; quantity: number; agreedUnitPrice: string; piecesPerCarton?: number | null }[];
+  items: { productName: string; variantLabel?: string | null; quantity: number; agreedUnitPrice: string; piecesPerCarton?: number | null }[];
   formatCurrency: (v: string | number) => string;
   t: {
+    items?: Partial<ItemLabels>;
     title: string;
     from: string;
     to: string;
@@ -56,10 +114,12 @@ export interface ExternalProductPrintData {
     amount: string;
     createdAt: string;
     notes: string | null;
+    piecesPerCarton?: number | null;
   }[];
   balance: string;
   formatCurrency: (v: string | number) => string;
   t: {
+    items?: Partial<ItemLabels>;
     title: string;
     contact: string;
     phone: string;
@@ -79,10 +139,12 @@ export interface SaleReceiptPrintData {
     qtySold: number;
     salePrice: string;
     piecesPerCarton?: number | null;
+    sizeLabel?: string | null;
   }[];
   date: string;
   formatCurrency: (v: string | number) => string;
   t: {
+    items?: Partial<ItemLabels>;
     title: string;
     date: string;
     product: string;
@@ -102,30 +164,17 @@ export function consignmentHtml(data: ConsignmentPrintData): string {
     (s, it) => s + parseFloat(it.agreedUnitPrice) * it.quantity,
     0,
   );
-
-  const rows = data.items
-    .map(
-      (it) => {
-        const ppc = it.piecesPerCarton;
-        const cartonPrice = ppc
-          ? data.formatCurrency((parseFloat(it.agreedUnitPrice) * ppc).toFixed(4))
-          : null;
-        const ppcLine = ppc
-          ? `<span style="font-size:10px;color:#777">1 ctn = ${ppc} ${data.t.pcsPerCarton}</span>`
-          : '';
-        const cartonLine = cartonPrice
-          ? `<span style="font-size:10px;color:#777">${data.t.cartonPrice}: ${cartonPrice}</span>`
-          : '';
-        const sub = [ppcLine, cartonLine].filter(Boolean).join(' &middot; ');
-        return `<tr>
-          <td class="cap">${esc(it.productName)}${sub ? `<br>${sub}` : ''}</td>
-          <td class="center">${it.quantity}</td>
-          <td class="right">${data.formatCurrency(it.agreedUnitPrice)}</td>
-          <td class="right bold">${data.formatCurrency((parseFloat(it.agreedUnitPrice) * it.quantity).toFixed(4))}</td>
-        </tr>`;
-      },
-    )
-    .join('');
+  const blocks = productBlocksHtml(
+    data.items.map((it) => ({
+      productName: it.productName,
+      sizeLabel: it.variantLabel,
+      quantity: it.quantity,
+      unitPrice: it.agreedUnitPrice,
+      piecesPerCarton: it.piecesPerCarton,
+    })),
+    data.formatCurrency,
+    data.t.items,
+  );
 
   const bodyHtml = `
     <div class="summary-row"><span class="label">${data.t.from}:</span><span class="value">@${esc(data.supplierUsername)}</span></div>
@@ -134,15 +183,7 @@ export function consignmentHtml(data: ConsignmentPrintData): string {
     <div class="summary-row"><span class="label">${data.t.status}:</span><span class="badge">${esc(data.status)}</span></div>
     ${data.note ? `<div class="summary-row"><span class="label">${data.t.note}:</span><span class="value">${esc(data.note)}</span></div>` : ''}
     <hr class="divider" />
-    <table>
-      <thead><tr>
-        <th>${data.t.product}</th>
-        <th class="center">${data.t.qty}</th>
-        <th class="right">${data.t.unitPrice}</th>
-        <th class="right">${data.t.total}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
+    ${blocks}
     <hr class="divider-solid" />
     <table><tr class="total-row">
       <td colspan="3">${data.t.grandTotal}</td>
@@ -165,17 +206,19 @@ export function externalProductHtml(data: ExternalProductPrintData): string {
     0,
   );
 
-  const rows = productTxs
-    .map(
-      (tx) =>
-        `<tr>
-          <td class="cap">${esc(tx.productName ?? '—')}</td>
-          <td class="center">${tx.quantity ?? '—'}</td>
-          <td class="right">${tx.unitPrice ? data.formatCurrency(tx.unitPrice) : '—'}</td>
-          <td class="right bold">${data.formatCurrency(tx.amount)}</td>
-        </tr>`,
-    )
-    .join('');
+  const rows = productTxs.length
+    ? productBlocksHtml(
+        productTxs.map((tx) => ({
+          productName: tx.productName ?? '—',
+          quantity: tx.quantity ?? 0,
+          unitPrice: tx.unitPrice ?? '0',
+          amount: tx.amount,
+          piecesPerCarton: tx.piecesPerCarton,
+        })),
+        data.formatCurrency,
+        data.t.items,
+      )
+    : '';
 
   const paymentTxs = data.transactions.filter((tx) => !tx.productName);
   const paymentRows = paymentTxs
@@ -192,16 +235,7 @@ export function externalProductHtml(data: ExternalProductPrintData): string {
     <div class="summary-row"><span class="label">${data.t.contact}:</span><span class="value">${esc(data.contactName)}</span></div>
     ${data.contactPhone ? `<div class="summary-row"><span class="label">${data.t.phone}:</span><span class="value">${esc(data.contactPhone)}</span></div>` : ''}
     <hr class="divider" />
-    ${rows ? `
-    <table>
-      <thead><tr>
-        <th>${data.t.product}</th>
-        <th class="center">${data.t.qty}</th>
-        <th class="right">${data.t.unitPrice}</th>
-        <th class="right">${data.t.total}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>` : ''}
+    ${rows}
     ${paymentRows ? `
     <hr class="divider" />
     <table><tbody>${paymentRows}</tbody></table>` : ''}
@@ -240,6 +274,7 @@ export interface ExternalBatchPrintData {
   balance: string;
   formatCurrency: (v: string | number) => string;
   t: {
+    items?: Partial<ItemLabels>;
     title: string;
     contact: string;
     phone: string;
@@ -261,28 +296,17 @@ export function externalBatchHtml(data: ExternalBatchPrintData): string {
     (s, it) => s + parseFloat(it.amount),
     0,
   );
-
-  const rows = data.items
-    .map((it) => {
-      const ppc = it.piecesPerCarton;
-      const cartonPrice = ppc
-        ? data.formatCurrency((parseFloat(it.unitPrice) * ppc).toFixed(4))
-        : null;
-      const ppcLine = ppc
-        ? `<span style="font-size:10px;color:#777">1 ctn = ${ppc} ${data.t.pcsPerCarton}</span>`
-        : '';
-      const cartonLine = cartonPrice
-        ? `<span style="font-size:10px;color:#777">${data.t.cartonPrice}: ${cartonPrice}</span>`
-        : '';
-      const sub = [ppcLine, cartonLine].filter(Boolean).join(' &middot; ');
-      return `<tr>
-        <td class="cap">${esc(it.productName)}${sub ? `<br>${sub}` : ''}</td>
-        <td class="center">${it.quantity}</td>
-        <td class="right">${data.formatCurrency(it.unitPrice)}</td>
-        <td class="right bold">${data.formatCurrency(it.amount)}</td>
-      </tr>`;
-    })
-    .join('');
+  const blocks = productBlocksHtml(
+    data.items.map((it) => ({
+      productName: it.productName,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      amount: it.amount,
+      piecesPerCarton: it.piecesPerCarton,
+    })),
+    data.formatCurrency,
+    data.t.items,
+  );
 
   const bodyHtml = `
     <div class="summary-row"><span class="label">${data.t.contact}:</span><span class="value">${esc(data.contactName)}</span></div>
@@ -290,15 +314,7 @@ export function externalBatchHtml(data: ExternalBatchPrintData): string {
     <div class="summary-row"><span class="label">${data.t.date}:</span><span class="value">${fmtDate(data.createdAt)}</span></div>
     ${data.note ? `<div class="summary-row"><span class="label">${data.t.note}:</span><span class="value">${esc(data.note)}</span></div>` : ''}
     <hr class="divider" />
-    <table>
-      <thead><tr>
-        <th>${data.t.product}</th>
-        <th class="center">${data.t.qty}</th>
-        <th class="right">${data.t.unitPrice}</th>
-        <th class="right">${data.t.total}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
+    ${blocks}
     <hr class="divider-solid" />
     <table><tr class="total-row">
       <td colspan="3">${data.t.grandTotal}</td>
@@ -332,6 +348,7 @@ export interface SingleExternalTxPrintData {
   balance: string;
   formatCurrency: (v: string | number) => string;
   t: {
+    items?: Partial<ItemLabels>;
     title: string;
     contact: string;
     phone: string;
@@ -355,34 +372,17 @@ export function singleExternalTxHtml(data: SingleExternalTxPrintData): string {
     ${data.contactPhone ? `<div class="summary-row"><span class="label">${data.t.phone}:</span><span class="value">${esc(data.contactPhone)}</span></div>` : ''}
     <div class="summary-row"><span class="label">${data.t.date}:</span><span class="value">${fmtDate(tx.createdAt)}</span></div>
     <hr class="divider" />
-    ${isProduct ? (() => {
-      const ppc = tx.piecesPerCarton;
-      const cartonPrice = ppc && tx.unitPrice
-        ? data.formatCurrency((parseFloat(tx.unitPrice) * ppc).toFixed(4))
-        : null;
-      const ppcLine = ppc
-        ? `<span style="font-size:10px;color:#777">1 ctn = ${ppc} ${data.t.pcsPerCarton}</span>`
-        : '';
-      const cartonLine = cartonPrice
-        ? `<span style="font-size:10px;color:#777">${data.t.cartonPrice}: ${cartonPrice}</span>`
-        : '';
-      const sub = [ppcLine, cartonLine].filter(Boolean).join(' &middot; ');
-      return `
-    <table>
-      <thead><tr>
-        <th>${data.t.product}</th>
-        <th class="center">${data.t.qty}</th>
-        <th class="right">${data.t.unitPrice}</th>
-        <th class="right">${data.t.total}</th>
-      </tr></thead>
-      <tbody><tr>
-        <td class="cap">${esc(tx.productName!)}${sub ? `<br>${sub}` : ''}</td>
-        <td class="center">${tx.quantity ?? '—'}</td>
-        <td class="right">${tx.unitPrice ? data.formatCurrency(tx.unitPrice) : '—'}</td>
-        <td class="right bold">${data.formatCurrency(tx.amount)}</td>
-      </tr></tbody>
-    </table>`;
-    })() : `
+    ${isProduct ? productBlocksHtml(
+      [{
+        productName: tx.productName!,
+        quantity: tx.quantity ?? 0,
+        unitPrice: tx.unitPrice ?? '0',
+        amount: tx.amount,
+        piecesPerCarton: tx.piecesPerCarton,
+      }],
+      data.formatCurrency,
+      data.t.items,
+    ) : `
     <div class="summary-row"><span class="label">${data.t.total}:</span><span class="value" style="font-size:15px">${data.formatCurrency(tx.amount)}</span></div>`}
     ${tx.notes ? `<p style="margin-top:8px;font-size:11px;color:#555">${esc(tx.notes)}</p>` : ''}
     <hr class="divider-solid" />
@@ -402,41 +402,20 @@ export function saleReceiptHtml(data: SaleReceiptPrintData): string {
     (s, it) => s + parseFloat(it.salePrice) * it.qtySold,
     0,
   );
-
-  const rows = data.items
-    .map(
-      (it) => {
-        const ppc = it.piecesPerCarton;
-        const cartonPrice = ppc
-          ? data.formatCurrency((parseFloat(it.salePrice) * ppc).toFixed(4))
-          : null;
-        const ppcLine = ppc
-          ? `<span style="font-size:10px;color:#777">1 ctn = ${ppc} ${data.t.pcsPerCarton}</span>`
-          : '';
-        const cartonLine = cartonPrice
-          ? `<span style="font-size:10px;color:#777">${data.t.cartonPrice}: ${cartonPrice}</span>`
-          : '';
-        const sub = [ppcLine, cartonLine].filter(Boolean).join(' &middot; ');
-        return `<tr>
-          <td class="cap">${esc(it.productName)}${sub ? `<br>${sub}` : ''}</td>
-          <td class="center">x${it.qtySold}</td>
-          <td class="right">${data.formatCurrency(it.salePrice)}</td>
-          <td class="right bold">${data.formatCurrency((parseFloat(it.salePrice) * it.qtySold).toFixed(4))}</td>
-        </tr>`;
-      },
-    )
-    .join('');
+  const blocks = productBlocksHtml(
+    data.items.map((it) => ({
+      productName: it.productName,
+      sizeLabel: it.sizeLabel,
+      quantity: it.qtySold,
+      unitPrice: it.salePrice,
+      piecesPerCarton: it.piecesPerCarton,
+    })),
+    data.formatCurrency,
+    data.t.items,
+  );
 
   const bodyHtml = `
-    <table>
-      <thead><tr>
-        <th>${data.t.product}</th>
-        <th class="center">${data.t.qty}</th>
-        <th class="right">${data.t.unitPrice}</th>
-        <th class="right">${data.t.total}</th>
-      </tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
+    ${blocks}
     <hr class="divider-solid" />
     <table><tr class="total-row">
       <td colspan="3">${data.t.grandTotal}</td>

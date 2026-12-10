@@ -138,7 +138,7 @@ export function MiniExpenseModal({ visible, onClose }: Props) {
             <Text className="text-muted text-xs mt-1">
               {t.miniEmployee.expenseAllowanceHint(
                 allowance.pct,
-                formatFcValue(allowance.soldFc),
+                formatFcValue(allowance.profitFc ?? '0'),
               )}
             </Text>
           </View>

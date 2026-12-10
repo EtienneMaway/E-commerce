@@ -185,7 +185,7 @@ export default function DashboardScreen() {
         products.filter((p) => p.totalAvailable > 0).map(toCachedProduct),
         rate.usdToFcRate,
         allowance
-          ? { pct: allowance.pct, soldFc: allowance.soldFc, spentFc: allowance.spentFc }
+          ? { pct: allowance.pct, soldFc: allowance.soldFc, profitFc: allowance.profitFc, spentFc: allowance.spentFc }
           : null,
       );
     } catch {

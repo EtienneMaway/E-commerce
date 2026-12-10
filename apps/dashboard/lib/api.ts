@@ -416,6 +416,8 @@ export const POSITIVE_REASONS_SET: ReadonlySet<string> = new Set([
   'RECOUNT_UP',
   'OTHER_IN',
   'EXTERNAL_IN',
+  'TRANSFER_RETURN_IN',
+  'CONSIGN_ESCROW_RETURN_IN',
 ]);
 
 export const NOTES_REQUIRED_REASONS_SET: ReadonlySet<string> = new Set([
@@ -441,6 +443,8 @@ export const consignmentsApi = {
   ): Promise<{ productName: string; variantId: string | null; agreedUnitPrice: string; givenAt: string }[]> =>
     api.get('/consignments/last-prices', { params: { debtorUserId } }).then((r) => r.data),
   outgoing: () => api.get('/consignments/outgoing').then((r) => r.data),
+  /** Gives still waiting for the recipient — their goods are held in escrow (or, for older gives, not yet taken). */
+  outgoingPending: () => api.get('/consignments/outgoing', { params: { status: 'PENDING' } }).then((r) => r.data),
   incoming: () => api.get('/consignments/incoming').then((r) => r.data),
   /** One page, newest first. The unpaged readers above stay for callers that need the whole set. */
   outgoingPage: <T = unknown>(page: number): Promise<Paged<T>> =>
@@ -490,6 +494,11 @@ export interface MiniSettlement {
   /** Expense ceiling sealed when this handover was submitted — a later change to
    *  the employment never rewrites it. Null on handovers predating the field. */
   expenseAllowancePct?: string | null;
+  /** What that % applied to: PROFIT (current — expenses from the mini's markup,
+   *  full cash handed over, not your expense) or SOLD (older handovers). */
+  expenseAllowanceBasis?: 'SOLD' | 'PROFIT';
+  /** Sold lines snapshotted on the handover; profitFc = the mini's markup, FC. */
+  soldLines?: { profitFc: string }[] | null;
   /** Sales the mini voided as mistakes during the cycle this handover settles.
    *  They owe nothing (the goods are back in `items`); this is the record of
    *  the correction. Null when none were rejected. */

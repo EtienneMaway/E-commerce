@@ -164,8 +164,8 @@ const en = {
     teamSection: 'Team with the goods',
     expenseAllowanceTotal: 'To spend',
     expenseAllowanceLeft: 'Left to spend',
-    expenseAllowanceHint: (pct: string, sold: string) =>
-      `${pct}% of the ${sold} you have sold this round. It grows as you sell more.`,
+    expenseAllowanceHint: (pct: string, profit: string) =>
+      `${pct}% of your ${profit} profit this round (what you sold above the agreed price). It grows as you sell above it; with no profit there is nothing to spend.`,
     expenseOverBudget: (left: string) => `That is more than the ${left} you have left to spend.`,
     teamNoPhone: 'No phone',
     handoverSoldQty: (n: number) => `${n} sold`,
@@ -176,6 +176,8 @@ const en = {
     handoverSoldCash: 'Cash for sold goods',
     handoverExpenses: 'Expenses',
     handoverProfitMade: 'Profit made',
+    handoverExpensesFromProfit: 'Your expenses',
+    handoverProfitKept: 'Profit you keep',
     handoverExpensesSection: 'Expenses spent',
     handoverRejectedSection: 'Sales rejected (mistakes)',
     handoverRejectedHint: 'These owe nothing — the goods went back into what you are returning.',
@@ -212,7 +214,7 @@ const en = {
     // Home statistics
     statsTitle: 'My activity',
     statsCashToHandover: 'Cash to hand over',
-    statsCashToHandoverSub: 'Owed for sold goods, less expenses',
+    statsCashToHandoverSub: 'Full agreed value of what you sold — your expenses come from your profit',
     statsProfitMade: 'Profit made',
     statsProfitMadeSub: 'Your markup on what you sold',
     statsIOwe: 'I owe',
@@ -1011,6 +1013,9 @@ const en = {
     modeWhole: 'All sizes',
     modeSplit: 'Split sizes',
     availPieces: (n: number) => `${n} pcs available`,
+    ctnPcs: (c: number, r: number) => (c && r ? `${c} ctn + ${r} pcs` : c ? `${c} ctn` : `${r} pcs`),
+    pcsTotal: (n: number) => `${n} pcs`,
+    fullCartons: (n: number) => (n === 1 ? '1 full carton' : `${n} full cartons`),
     availAsCartons: (c: number, r: number) => `= ${c} carton${c === 1 ? '' : 's'}${r ? ` + ${r} pcs` : ''}`,
     wholeHint: (max: number) => `Same amount for every size — up to ${max} pcs each`,
     wholeCartonHint: (max: number) => (max === 0 ? 'not enough for a full carton' : `${max} full carton${max === 1 ? '' : 's'} possible`),
@@ -1187,7 +1192,7 @@ const en = {
     spendLeftDailyHint:
       'Your daily allowance set by your employer, also limited by the profit in the till. Resets tomorrow.',
     spendLeftMiniHint:
-      'Your share of what you have sold and not yet handed over, set by your employer. You record expenses in FC; USD is for reference.',
+      'Your share of your profit this round (what you sold above the agreed price), set by your employer. You record expenses in FC; USD is for reference.',
     spendLeftNone: 'Nothing left to spend right now.',
     spendLeftOffline: 'Offline — last known figure, minus expenses waiting to sync.',
     spendLeftClose: 'Close',
@@ -1483,8 +1488,8 @@ const fr: Translations = {
     teamSection: 'Équipe avec les marchandises',
     expenseAllowanceTotal: 'À dépenser',
     expenseAllowanceLeft: 'Reste à dépenser',
-    expenseAllowanceHint: (pct: string, sold: string) =>
-      `${pct} % des ${sold} que vous avez vendus ce tour. Ce montant augmente à mesure que vous vendez.`,
+    expenseAllowanceHint: (pct: string, profit: string) =>
+      `${pct} % de votre bénéfice de ${profit} ce tour (ce que vous avez vendu au-dessus du prix convenu). Il augmente quand vous vendez au-dessus ; sans bénéfice, rien à dépenser.`,
     expenseOverBudget: (left: string) => `C'est plus que les ${left} qu'il vous reste à dépenser.`,
     teamNoPhone: 'Sans téléphone',
     handoverSoldQty: (n: number) => `${n} vendu(s)`,
@@ -1495,6 +1500,8 @@ const fr: Translations = {
     handoverSoldCash: 'Argent des ventes',
     handoverExpenses: 'Dépenses',
     handoverProfitMade: 'Bénéfice réalisé',
+    handoverExpensesFromProfit: 'Vos dépenses',
+    handoverProfitKept: 'Bénéfice que vous gardez',
     handoverExpensesSection: 'Dépenses effectuées',
     handoverRejectedSection: 'Ventes rejetées (erreurs)',
     handoverRejectedHint: 'Elles ne doivent rien — la marchandise est revenue dans ce que vous rendez.',
@@ -1531,7 +1538,7 @@ const fr: Translations = {
     // Statistiques d'accueil
     statsTitle: 'Mon activité',
     statsCashToHandover: 'Espèces à remettre',
-    statsCashToHandoverSub: 'Dû pour les ventes, moins les dépenses',
+    statsCashToHandoverSub: 'Valeur convenue complète de vos ventes — vos dépenses viennent de votre bénéfice',
     statsProfitMade: 'Bénéfice réalisé',
     statsProfitMadeSub: 'Votre marge sur vos ventes',
     statsIOwe: 'Je dois',
@@ -2328,6 +2335,9 @@ const fr: Translations = {
     modeWhole: 'Toutes les tailles',
     modeSplit: 'Par taille',
     availPieces: (n: number) => `${n} pcs disponibles`,
+    ctnPcs: (c: number, r: number) => (c && r ? `${c} ctn + ${r} pcs` : c ? `${c} ctn` : `${r} pcs`),
+    pcsTotal: (n: number) => `${n} pcs`,
+    fullCartons: (n: number) => (n === 1 ? '1 carton complet' : `${n} cartons complets`),
     availAsCartons: (c: number, r: number) => `= ${c} carton${c === 1 ? '' : 's'}${r ? ` + ${r} pcs` : ''}`,
     wholeHint: (max: number) => `Même quantité pour chaque taille — jusqu'à ${max} pcs chacune`,
     wholeCartonHint: (max: number) =>
@@ -2508,7 +2518,7 @@ const fr: Translations = {
     spendLeftDailyHint:
       'Votre plafond du jour fixé par votre employeur, limité aussi par le bénéfice en caisse. Remis à zéro demain.',
     spendLeftMiniHint:
-      'Votre part de ce que vous avez vendu et pas encore remis, fixée par votre employeur. Vous enregistrez vos dépenses en FC ; l’USD est indicatif.',
+      'Votre part de votre bénéfice ce tour (ce que vous avez vendu au-dessus du prix convenu), fixée par votre employeur. Vous enregistrez vos dépenses en FC ; l’USD est indicatif.',
     spendLeftNone: 'Plus rien à dépenser pour le moment.',
     spendLeftOffline: 'Hors ligne — dernier montant connu, moins les dépenses en attente de synchronisation.',
     spendLeftClose: 'Fermer',

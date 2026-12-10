@@ -44,6 +44,7 @@ import {
   BranchBalance,
   BranchGivenPrice,
   BranchPayment,
+  ConsignmentLotDraw,
 } from '../entities';
 
 dotenv.config();
@@ -94,6 +95,7 @@ export const AppDataSource = new DataSource({
     BranchBalance,
     BranchGivenPrice,
     BranchPayment,
+    ConsignmentLotDraw,
   ],
   migrations: [__dirname + '/migrations/*.{ts,js}'],
   synchronize: false,

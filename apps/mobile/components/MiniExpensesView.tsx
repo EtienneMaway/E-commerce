@@ -170,7 +170,7 @@ export function MiniExpensesView() {
             <Text className="text-muted text-xs mt-2 px-1">
               {t.miniEmployee.expenseAllowanceHint(
                 allowance.pct,
-                formatFcValue(allowance.soldFc),
+                formatFcValue(allowance.profitFc ?? '0'),
               )}
             </Text>
           </>

@@ -66,7 +66,8 @@ export default function RolesPage() {
     }
     const ok = await confirm({
       title: t.roles.deleteTitle,
-      description: t.roles.deleteBody,
+      highlights: [{ label: t.confirm.fieldRole, value: role.name, emphasis: true }],
+      warning: t.confirm.warnCannotUndo,
       variant: 'danger',
       confirmLabel: t.roles.delete,
     });

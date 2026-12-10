@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useT } from '../../lib/i18n';
 import { useBrand } from '../../lib/theme';
-import type { PickProduct } from '../../lib/transfer-pick';
+import { hasCartons, maxCartons, splitCartons, type PickProduct } from '../../lib/transfer-pick';
 import { Button } from '../ui/Button';
 import { FormModal } from '../ui/FormModal';
 import { Icon } from '../ui/Icon';
@@ -124,7 +124,7 @@ function PickerBody({ catalog, loading, selected, onDone, onClose }: Omit<Props,
                     {p.productName}
                     {p.kind === 'group' ? <Text className="text-muted text-xs">{`  · ${b.sizedTag} ${p.sizes.length}`}</Text> : null}
                   </Text>
-                  <Text className="text-muted text-xs">{b.availPieces(p.available)}</Text>
+                  <Availability p={p} t={t} />
                 </Pressable>
               );
             })
@@ -147,3 +147,31 @@ function PickerBody({ catalog, loading, selected, onDone, onClose }: Omit<Props,
     </FormModal>
   );
 }
+
+/**
+ * Stock in the unit people count in: cartons + loose pieces when the product
+ * has a carton size. Sized products have a carton per size, so they show
+ * pieces and how many complete cartons (all sizes together) the stock makes.
+ */
+function Availability({ p, t }: { p: PickProduct; t: ReturnType<typeof useT> }) {
+  const b = t.branchTransfers;
+  const split = p.kind === 'simple' ? splitCartons(p.available, p.piecesPerCarton) : null;
+  if (split && split.cartons > 0) {
+    return (
+      <View className="items-end">
+        <Text className="text-text text-xs font-bold">{b.ctnPcs(split.cartons, split.rest)}</Text>
+        <Text className="text-muted text-[11px]">{b.pcsTotal(p.available)}</Text>
+      </View>
+    );
+  }
+  if (p.kind === 'group' && hasCartons(p)) {
+    return (
+      <View className="items-end">
+        <Text className="text-text text-xs font-bold">{b.fullCartons(maxCartons(p))}</Text>
+        <Text className="text-muted text-[11px]">{b.pcsTotal(p.available)}</Text>
+      </View>
+    );
+  }
+  return <Text className="text-muted text-xs">{b.availPieces(p.available)}</Text>;
+}
+

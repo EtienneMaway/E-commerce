@@ -460,7 +460,12 @@ export default function BusinessSettingsPage() {
                       !s.isDefault && (
                         <Button variant="secondary"
                           onClick={async () => {
-                            if (await confirm({ title: t.shops.closeBranch, description: t.shops.closedHint })) {
+                            if (await confirm({
+                              title: t.shops.closeBranch,
+                              description: t.shops.closedHint,
+                              highlights: [{ label: t.confirm.fieldBranch, value: s.name, emphasis: true }],
+                              variant: 'warning',
+                            })) {
                               act.mutate({ id: s.id, action: 'archive' });
                             }
                           }}
@@ -473,7 +478,13 @@ export default function BusinessSettingsPage() {
                       <Button variant="danger"
                         title={t.shops.deleteHint}
                         onClick={async () => {
-                          if (await confirm({ title: t.shops.deleteBranch, description: t.shops.deleteHint, variant: 'danger' })) {
+                          if (await confirm({
+                            title: t.shops.deleteBranch,
+                            description: t.shops.deleteHint,
+                            highlights: [{ label: t.confirm.fieldBranch, value: s.name, emphasis: true }],
+                            warning: t.confirm.warnCannotUndo,
+                            variant: 'danger',
+                          })) {
                             act.mutate({ id: s.id, action: 'delete' });
                           }
                         }}

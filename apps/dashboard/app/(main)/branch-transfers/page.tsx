@@ -137,6 +137,19 @@ function BranchTransfersView() {
   const opened = rows.find((r) => r.id === openId) ?? null;
 
   const unitsOf = (tr: BranchTransfer): number => tr.items.reduce((n, i) => n + i.quantity, 0);
+  /** "4 ctn + 3 pcs (115 pcs)": full cartons + loose pieces over the lines, each split by its own carton size. */
+  const qtyOf = (tr: BranchTransfer): string => {
+    let cartons = 0;
+    let loose = 0;
+    for (const i of tr.items) {
+      if (i.piecesPerCarton && i.piecesPerCarton > 0) {
+        cartons += Math.floor(i.quantity / i.piecesPerCarton);
+        loose += i.quantity % i.piecesPerCarton;
+      } else loose += i.quantity;
+    }
+    const b = t.branchTransfers;
+    return cartons > 0 ? `${b.ctnPcs(cartons, loose)} (${b.pcsTotal(unitsOf(tr))})` : b.pcsTotal(unitsOf(tr));
+  };
 
   return (
     <div className="page-content">
@@ -235,7 +248,7 @@ function BranchTransfersView() {
                         {tr.items.map((i) => (i.variantLabel ? `${i.productName} ${i.variantLabel}` : i.productName)).join(', ')}
                       </div>
                       <div className="text-xs" style={{ color: 'var(--muted)' }}>
-                        {t.branchTransfers.itemsSummary(tr.items.length, unitsOf(tr))}
+                        {t.branchTransfers.itemsSummaryQty(tr.items.length, qtyOf(tr))}
                       </div>
                     </td>
                     <td className="text-right tabular-nums">{fmt(tr.totalValue)}</td>
@@ -365,6 +378,10 @@ function BranchTransfersView() {
                                     const ok = await confirm({
                                       title: t.branchTransfers.rejectPaymentTitle,
                                       description: t.branchTransfers.rejectPaymentBody,
+                                      highlights: [
+                                        { label: t.confirm.fieldFrom, value: p.fromShop.name },
+                                        { label: t.confirm.fieldAmount, value: formatPaid(p), emphasis: true },
+                                      ],
                                       confirmLabel: t.branchTransfers.rejectPayment,
                                       variant: 'danger',
                                     });
@@ -379,8 +396,13 @@ function BranchTransfersView() {
                                   onClick={async () => {
                                     const ok = await confirm({
                                       title: t.branchTransfers.confirmPaymentTitle,
-                                      description: t.branchTransfers.confirmPaymentBody(formatPaid(p), p.fromShop.name),
+                                      description: t.branchTransfers.confirmPaymentLead,
+                                      highlights: [
+                                        { label: t.confirm.fieldFrom, value: p.fromShop.name },
+                                        { label: t.confirm.fieldAmount, value: formatPaid(p), emphasis: true },
+                                      ],
                                       confirmLabel: t.branchTransfers.confirmPayment,
+                                      variant: 'success',
                                     });
                                     if (ok) confirmPay.mutate(p.id);
                                   }}

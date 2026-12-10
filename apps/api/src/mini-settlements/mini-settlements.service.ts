@@ -165,11 +165,15 @@ export interface ActiveTeamMember {
  * converted at each batch's locked rate like every other mini-facing total.
  */
 export interface MiniExpenseAllowance {
-  /** The employer's percentage — always set (2% by default). */
+  /** The employer's percentage of the mini's PROFIT — always set (30% by default for minis). */
   pct: string;
-  /** Agreed value of what they have sold since their last approved handover. */
+  /** What the percentage applies to — always PROFIT now (see MiniSettlement.expenseAllowanceBasis). */
+  basis: 'PROFIT';
+  /** Agreed value of what they have sold since their last approved handover (informational). */
   soldFc: string;
-  /** pct% of soldFc — the most claimable this cycle. */
+  /** Their markup on that: Σ (sale price − agreed price), floored at 0. */
+  profitFc: string;
+  /** pct% of profitFc — the most claimable this cycle. */
   allowanceFc: string;
   /** Already claimed on the open cycle (pending expenses). */
   spentFc: string;
@@ -189,8 +193,12 @@ export interface HandoverPreview {
   /** FC-native aggregates (each sale at its locked rate) — what the app shows. */
   cashForSoldFc: string;
   profitMadeFc: string;
-  /** Pending expenses to deduct, in FC. */
+  /** Pending expenses this cycle, FC — paid from the mini's profit, NOT deducted from the cash. */
   expensesFc: string;
+  /** Always false now: the cash to hand over is the full agreed value. */
+  expensesDeducted: false;
+  /** profitMadeFc − expensesFc: what the mini keeps. */
+  profitKeptFc: string;
   /** Per-expense breakdown (FC) — the individual expenses this handover settles. */
   expenses: HandoverExpenseLine[];
   /**
@@ -223,8 +231,12 @@ export interface MiniStats {
   iOweFc: string;
   cashForSoldFc: string;
   profitMadeFc: string;
-  /** Pending expenses within the window to deduct from the cash to hand over, FC. */
+  /** Pending expenses within the window, FC — paid from the mini's profit, not deducted from the cash. */
   expensesFc: string;
+  /** Always false now: the cash to hand over is the full agreed value. */
+  expensesDeducted: false;
+  /** profitMadeFc − expensesFc: what the mini keeps. */
+  profitKeptFc: string;
   /** Units sold within the window. */
   soldUnits: number;
 }
@@ -430,12 +442,15 @@ export class MiniSettlementsService {
       // the employment's rate at any time; an already-submitted handover must
       // keep showing the rate it was actually governed by.
       expenseAllowancePct: employment.expenseAllowancePct,
+      // Current rule: expenses come out of the mini's profit; the full agreed
+      // value is handed over and nothing books as the employer's expense.
+      expenseAllowanceBasis: 'PROFIT',
       note: dto.note ?? null,
       items,
     });
     const saved = await this.settlementRepo.save(settlement);
-    // Claim all currently-pending expenses onto this handover so they book on
-    // the owner's books (and reduce the cash handed over) when it's approved.
+    // Claim all currently-pending expenses onto this handover so they are part
+    // of its record (the mini's spending from their profit this cycle).
     await this.miniExpenseRepo.update(
       { miniId, settlementId: IsNull() },
       { settlementId: saved.id },
@@ -583,8 +598,8 @@ export class MiniSettlementsService {
       iOweFc = iOweFc.plus(fcOf(agreed, e.usdToFcRateSnapshot));
     }
 
-    // Expenses to deduct from the cash to hand over: only pending ones (already
-    // handed-over expenses were deducted in a prior handover), within the window.
+    // This cycle's expenses: only pending ones (handed-over ones belong to a
+    // prior handover), within the window. They come out of the mini's profit.
     const expQb = this.miniExpenseRepo
       .createQueryBuilder('me')
       .where('me.mini_id = :miniId', { miniId })
@@ -607,6 +622,8 @@ export class MiniSettlementsService {
       cashForSoldFc: cashForSoldFc.toFixed(4),
       profitMadeFc: profitMadeFc.toFixed(4),
       expensesFc,
+      expensesDeducted: false,
+      profitKeptFc: profitMadeFc.minus(expensesFc).toFixed(4),
       soldUnits,
     };
   }
@@ -947,6 +964,8 @@ export class MiniSettlementsService {
       cashForSoldFc,
       profitMadeFc,
       expensesFc,
+      expensesDeducted: false,
+      profitKeptFc: new Decimal(profitMadeFc).minus(expensesFc).toFixed(4),
       expenses,
       rejected,
     };
@@ -1159,6 +1178,12 @@ export class MiniSettlementsService {
       (sum, l) => sum.plus(new Decimal(l.agreedValueFc)),
       new Decimal(0),
     );
+    // Expenses come out of the mini's own markup, never the employer's goods
+    // value: nothing sold above the agreed price means nothing to spend.
+    const profitFc = Decimal.max(
+      sold.reduce((sum, l) => sum.plus(new Decimal(l.profitFc)), new Decimal(0)),
+      0,
+    );
 
     const pending = await this.miniExpenseRepo.find({
       where: { miniId, settlementId: IsNull() },
@@ -1166,11 +1191,13 @@ export class MiniSettlementsService {
     const spentFc = pending.reduce((sum, e) => sum.plus(new Decimal(e.amount)), new Decimal(0));
 
     const pct = employment.expenseAllowancePct;
-    const allowanceFc = soldFc.mul(new Decimal(pct)).div(100);
+    const allowanceFc = profitFc.mul(new Decimal(pct)).div(100);
     const remainingFc = Decimal.max(allowanceFc.minus(spentFc), 0);
     return {
       pct: new Decimal(pct).toFixed(2),
+      basis: 'PROFIT',
       soldFc: soldFc.toFixed(4),
+      profitFc: profitFc.toFixed(4),
       allowanceFc: allowanceFc.toFixed(4),
       spentFc: spentFc.toFixed(4),
       remainingFc: remainingFc.toFixed(4),
@@ -1216,8 +1243,9 @@ export class MiniSettlementsService {
       throw new BadRequestException('Amount must be greater than zero');
     }
 
-    // Spending ceiling: a share of what they have SOLD this cycle, not of what
-    // they were handed — so the budget grows as they sell. Checked against the
+    // Spending ceiling: a share of their PROFIT this cycle (what they sold above
+    // the agreed price) — the expenses are theirs, paid from their markup, so
+    // the budget grows as they sell above the agreed price. Checked against the
     // running total of this cycle's claims, not just this one expense.
     const allowance = await this.expenseAllowance(ctx);
     const remaining = new Decimal(allowance.remainingFc);
@@ -1227,8 +1255,8 @@ export class MiniSettlementsService {
       throw new BadRequestException({
         // toFixed() with no argument drops trailing zeros: "5", not "5.00".
         message:
-          `Expenses are capped at ${new Decimal(allowance.pct).toFixed()}% of what you have sold. You have sold ` +
-          `${fc(allowance.soldFc)} FC this round, giving you ${fc(allowance.allowanceFc)} FC ` +
+          `Expenses are capped at ${new Decimal(allowance.pct).toFixed()}% of your profit. You have made ` +
+          `${fc(allowance.profitFc)} FC profit this round, giving you ${fc(allowance.allowanceFc)} FC ` +
           `to spend — ${fc(allowance.spentFc)} FC already claimed, so ${fc(remaining)} FC left.`,
         code: EXPENSE_OVER_LIMIT,
       });
@@ -1502,15 +1530,18 @@ export class MiniSettlementsService {
         settlement.paymentId = savedPayment.id;
       }
 
-      // ── Expenses: the mini's claimed expenses book as the owner's FC
-      // business expenses (attributed to the mini). The cash payment above is
-      // the full sold value; these expenses net it down to what the mini
-      // physically hands over. ──
+      // ── Expenses ──
+      // PROFIT basis (current): the mini paid their expenses from their own
+      // markup and handed over the full agreed value — nothing books on the
+      // employer's books; the expenses stay on the handover as its record.
+      // SOLD basis (handovers submitted before the change): the old rule — the
+      // expenses netted the cash down and book as the owner's FC expenses.
       const rateRow = await this.currencyService.getRate(ctx.orgId);
       const systemRate = rateRow?.usdToFcRate ?? null;
-      const claimedExpenses = await manager.find(MiniExpense, {
-        where: { settlementId: settlement.id },
-      });
+      const claimedExpenses =
+        settlement.expenseAllowanceBasis === 'SOLD'
+          ? await manager.find(MiniExpense, { where: { settlementId: settlement.id } })
+          : [];
       for (const me of claimedExpenses) {
         const booked = manager.create(Expense, {
           // The mini's spending books against the branch approving the

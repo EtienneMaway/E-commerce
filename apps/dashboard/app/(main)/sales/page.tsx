@@ -138,13 +138,19 @@ export default function SalesPage() {
     onError: (err) => alert(getErrorMessage(err)),
   });
 
-  const { data: productsData } = useQuery<{ productName: string; piecesPerCarton: number | null }[]>({
+  const { data: productsData } = useQuery<{ productName: string; piecesPerCarton: number | null; variants?: { label: string; piecesPerCarton: number }[] }[]>({
     queryKey: QK.inventoryProducts,
     queryFn: () => inventoryApi.listProducts(),
     enabled: can('inventory.view'),
     staleTime: 60_000,
   });
   const ppcMap = new Map((productsData ?? []).map((p) => [p.productName, p.piecesPerCarton]));
+  // Sized products: each size has its own carton count, keyed "product|size".
+  const sizePpc = new Map(
+    (productsData ?? []).flatMap((p) => (p.variants ?? []).map((v) => [`${p.productName}|${v.label}`, v.piecesPerCarton] as const)),
+  );
+  const ppcFor = (r: { productName: string; variantLabel: string | null }): number | null =>
+    (r.variantLabel ? sizePpc.get(`${r.productName}|${r.variantLabel}`) : ppcMap.get(r.productName)) ?? null;
   /** Sized rows print as "product · size" — two sizes of one product would
    *  otherwise reprint as two identical lines. */
   const receiptName = (r: Row): string =>
@@ -332,10 +338,10 @@ export default function SalesPage() {
         open={!!printRow}
         onClose={() => setPrintRow(null)}
         buildHtml={(fmt) => saleReceiptHtml({
-          items: printRow ? [{ productName: receiptName(printRow), qtySold: printRow.qtySold, salePrice: printRow.salePrice, piecesPerCarton: ppcMap.get(printRow.productName) ?? null }] : [],
+          items: printRow ? [{ productName: printRow.productName, sizeLabel: printRow.variantLabel, qtySold: printRow.qtySold, salePrice: printRow.salePrice, piecesPerCarton: ppcFor(printRow) }] : [],
           date: printRow?.date ?? '',
           formatCurrency: fmt,
-          t: { title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
         })}
         buildReceiptData={(rate): ReceiptData => {
           // Convert the stored USD sale into FC for the thermal receipt. The
@@ -349,7 +355,7 @@ export default function SalesPage() {
           }
           const unitUsd = parseFloat(printRow.salePrice);
           const unitFc = unitUsd * r;
-          const ppc = ppcMap.get(printRow.productName) ?? null;
+          const ppc = ppcFor(printRow);
           return {
             items: [{
               productName: receiptName(printRow),

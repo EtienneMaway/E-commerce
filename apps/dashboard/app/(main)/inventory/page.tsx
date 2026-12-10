@@ -63,6 +63,8 @@ interface Row {
   variants?: RowVariant[];
   /** Sellable pieces per branch — only sent under "All branches". */
   shopBreakdown?: { shopId: string; available: number }[];
+  /** Pieces taken off the shelf for gives / branch sends still waiting for an answer. */
+  pendingOut?: number;
 }
 
 /**
@@ -148,6 +150,16 @@ export default function InventoryPage() {
               {r.totalAvailable} pcs
               {r.piecesPerCarton ? ` · 1 ctn = ${r.piecesPerCarton} pcs` : ''}
             </div>
+            {r.pendingOut ? (
+              <Link
+                href="/pending-out"
+                title={t.pendingOut.pendingOutTooltip}
+                className="inline-block text-[11px] font-semibold mt-1 px-1.5 py-0.5 rounded"
+                style={{ background: 'var(--warning-light)', color: 'var(--warning)' }}
+              >
+                {t.pendingOut.pendingOutChip(r.pendingOut)}
+              </Link>
+            ) : null}
             {isAllShops && <BranchStock rows={r.shopBreakdown} />}
           </div>
         );

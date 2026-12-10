@@ -834,7 +834,9 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
             onClick={async () => {
               const ok = await confirm({
                 title: t.confirm.deleteContactTitle(contact.name),
-                description: t.confirm.deleteContactDesc,
+                description: t.confirm.deleteContactLead,
+                highlights: [{ label: t.confirm.fieldContact, value: contact.name, emphasis: true }],
+                warning: t.confirm.warnStockNotReversed,
                 confirmLabel: t.confirm.delete,
                 variant: 'danger',
               });
@@ -962,7 +964,12 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
                             onClick={async () => {
                               const ok = await confirm({
                                 title: t.confirm.deleteLineItemTitle,
-                                description: t.confirm.deleteLineItemDesc,
+                                description: t.confirm.deleteBalanceLead,
+                                highlights: [
+                                  { label: t.confirm.fieldProduct, value: it.productName ?? '—' },
+                                  { label: t.confirm.fieldQuantity, value: t.branchTransfers.pcsTotal(it.quantity ?? 0) },
+                                ],
+                                warning: t.confirm.warnStockNotReversed,
                                 confirmLabel: t.confirm.delete,
                                 variant: 'danger',
                               });
@@ -1031,7 +1038,9 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
                       onClick={async () => {
                         const ok = await confirm({
                           title: t.confirm.deleteTxTitle,
-                          description: t.confirm.deleteTxDesc,
+                          description: t.confirm.deleteBalanceLead,
+                          highlights: [{ label: t.confirm.fieldAmount, value: formatCurrency(tx.amount), emphasis: true }],
+                          warning: t.confirm.warnStockNotReversed,
                           confirmLabel: t.confirm.delete,
                           variant: 'danger',
                         });
@@ -1084,6 +1093,7 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
               balance,
               formatCurrency: fmt,
               t: {
+                items: t.print.items,
                 title,
                 contact: t.print.contact,
                 phone: t.print.phone,
@@ -1125,7 +1135,7 @@ export default function ExternalContactDetailPage({ params }: { params: Promise<
               tx: { type: tx.type, productName: tx.productName, quantity: tx.quantity, unitPrice: tx.unitPrice, piecesPerCarton: tx.productName ? ppcMap.get(tx.productName) ?? null : null, amount: tx.amount, createdAt: tx.createdAt, notes: tx.notes },
               balance,
               formatCurrency: fmt,
-              t: { title, contact: t.print.contact, phone: t.print.phone, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, balance: t.print.balance, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+              t: { items: t.print.items, title, contact: t.print.contact, phone: t.print.phone, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, balance: t.print.balance, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
             });
           }}
         />

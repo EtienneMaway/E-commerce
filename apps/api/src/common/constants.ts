@@ -15,3 +15,11 @@ export const TOMBSTONE_NAME = 'Deleted user';
  * match the code, never the translated message, to show the limit popup.
  */
 export const EXPENSE_OVER_LIMIT = 'EXPENSE_OVER_LIMIT';
+
+/**
+ * Default expense allowance for a new MINI employee: the share of their PROFIT
+ * (sale price − the price agreed with the employer) they may spend on expenses
+ * per handover cycle. Adjustable per mini. Full employees keep the entity
+ * default (2% of what they sell per day).
+ */
+export const MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT = '30.00';

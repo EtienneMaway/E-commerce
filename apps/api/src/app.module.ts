@@ -46,6 +46,7 @@ import {
   BranchBalance,
   BranchGivenPrice,
   BranchPayment,
+  ConsignmentLotDraw,
 } from './entities';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
@@ -128,6 +129,7 @@ import { CustodyAccessModule } from './common/services/custody-access.module';
           BranchBalance,
           BranchGivenPrice,
           BranchPayment,
+          ConsignmentLotDraw,
         ],
         // Synchronize is OFF everywhere (including dev). All schema changes go
         // through migrations, so development exercises the exact same migration

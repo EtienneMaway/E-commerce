@@ -13,8 +13,7 @@
 
 import {
   RECEIPT_FOOTER,
-  formatPackagingLine,
-  formatCartonInfoLine,
+  itemBlock,
   type ReceiptData,
   type ReceiptItem,
 } from './thermal-receipt';
@@ -69,29 +68,31 @@ function fc(value: number): string {
   return new Intl.NumberFormat('fr-CD').format(Math.round(value)) + ' FC';
 }
 
-function renderItem(item: ReceiptItem): number[] {
-  // Line 1: "product xN" (left) + total (right)
-  // Line 2 (optional): packaging breakdown — "3 cartons × 24 pcs + 2 pcs"
-  // Line 3: indented per-piece "@ unit price"
-  // Line 4 (optional): carton-tier price — "4 800 FC / ctn (24 pcs)"
-  const total = fc(item.totalFc);
-  const nameAndQty = `${item.productName} x${item.qty}`;
-  const maxNameWidth = COLS - total.length - 1;
-  const nameLine =
-    nameAndQty.length <= maxNameWidth
-      ? padRight(nameAndQty, maxNameWidth) + ' ' + total
-      : nameAndQty.slice(0, maxNameWidth) + ' ' + total;
-
+/**
+ * One product block (see `itemBlock`): "1. name ... total", then indented
+ * quantity (cartons + pieces), carton price and piece price. A long name wraps
+ * instead of being cut, and the total sits on the name's last line.
+ */
+function renderItem(item: ReceiptItem, index: number): number[] {
+  const b = itemBlock(item, index);
   const out: number[] = [];
-  out.push(...ascii(nameLine), ...ENC.LF);
-
-  const packaging = formatPackagingLine(item);
-  if (packaging) out.push(...ascii('  ' + packaging), ...ENC.LF);
-
-  out.push(...ascii(`  @ ${fc(item.unitPriceFc)}`), ...ENC.LF);
-
-  const cartonInfo = formatCartonInfoLine(item);
-  if (cartonInfo) out.push(...ascii('  ' + cartonInfo), ...ENC.LF);
+  const width = COLS - b.total.length - 1;
+  const words = b.title.split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of words) {
+    const next = cur ? `${cur} ${w}` : w;
+    if (next.length > width && cur) {
+      lines.push(cur);
+      cur = `   ${w}`;
+    } else cur = next;
+  }
+  lines.push(cur);
+  lines.forEach((l, k) => {
+    const isLast = k === lines.length - 1;
+    out.push(...ascii(isLast ? padRight(l.slice(0, width), width) + ' ' + b.total : l.slice(0, COLS)), ...ENC.LF);
+  });
+  for (const d of b.details) out.push(...ascii(('   ' + d).slice(0, COLS)), ...ENC.LF);
   return out;
 }
 
@@ -146,9 +147,10 @@ export function encodeReceipt(data: ReceiptData): Uint8Array {
 
   bytes.push(...divider('-'));
 
-  for (const item of data.items) {
-    bytes.push(...renderItem(item));
-  }
+  data.items.forEach((item, i) => {
+    if (i > 0) bytes.push(...ascii('- '.repeat(COLS / 2)), ...ENC.LF); // ends the previous record
+    bytes.push(...renderItem(item, i));
+  });
 
   bytes.push(...divider('-'));
 

@@ -106,8 +106,10 @@ function OwnerCustodyPanel() {
   const onClose = async (c: StockCustody): Promise<void> => {
     const ok = await confirm({
       title: t.custody.endTitle,
-      description: t.custody.endBody,
+      highlights: [{ label: t.confirm.fieldInCharge, value: c.custodian?.name || (c.custodian?.username ? `@${c.custodian.username}` : '—') }],
+      warning: t.custody.endBody,
       confirmLabel: t.custody.endCustody,
+      variant: 'warning',
     });
     if (ok) close.mutate(c.id);
   };

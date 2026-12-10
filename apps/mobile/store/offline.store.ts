@@ -69,6 +69,12 @@ export interface AllowanceSnapshot {
   pct: string | null;
   /** Agreed value sold this cycle, FC, at the point of going offline. */
   soldFc: string;
+  /**
+   * The mini's profit this cycle, FC, at the point of going offline — what the
+   * percentage applies to. Absent on snapshots saved by an older build; then
+   * nothing can be spent offline until the next online refresh.
+   */
+  profitFc?: string;
   /** Expenses already claimed this cycle, FC, at the point of going offline. */
   spentFc: string;
 }
@@ -135,6 +141,8 @@ export interface PendingRejection {
   variantId?: string | null;
   qtySold: number;
   reason?: string;
+  /** The rejected sale's profit, USD — taken back out of the offline expense limit. */
+  profitUsd?: string | null;
   recordedAt: string;
   syncError: string | null;
   /** Branch the rejection was made in — see `PendingSale.shopId`. */
@@ -229,6 +237,7 @@ interface OfflineState {
     qtySold: number,
     reason?: string,
     variantId?: string | null,
+    profitUsd?: string | null,
   ) => void;
   /** Queue a mini-employee expense (FC) for sync — used online-fail or offline. */
   recordOfflineExpense: (amount: string, category: string, description?: string) => void;
@@ -340,7 +349,7 @@ export const useOfflineStore = create<OfflineState>()(
           };
         }),
 
-      recordOfflineRejection: (saleId, productName, qtySold, reason, variantId) =>
+      recordOfflineRejection: (saleId, productName, qtySold, reason, variantId, profitUsd) =>
         set((s) => {
           // One rejection per sale — tapping twice must not restore twice.
           if (s.pendingRejections.some((r) => r.saleId === saleId)) return {};
@@ -354,6 +363,7 @@ export const useOfflineStore = create<OfflineState>()(
                 variantId: variantId ?? null,
                 qtySold,
                 reason,
+                profitUsd: profitUsd ?? null,
                 recordedAt: new Date().toISOString(),
                 syncError: null,
                 shopId: captureShop(),

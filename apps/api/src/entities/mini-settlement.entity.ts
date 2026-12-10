@@ -132,6 +132,16 @@ export class MiniSettlement {
   @Column({ name: 'expense_allowance_pct', type: 'decimal', precision: 5, scale: 2, nullable: true })
   expenseAllowancePct: string | null;
 
+  @ApiProperty({
+    enum: ['SOLD', 'PROFIT'],
+    description:
+      "What the sealed percentage was a share of. PROFIT (current rule): expenses came out of the mini's own markup, " +
+      'the full agreed value was handed over and nothing booked as the employer\'s expense. SOLD (handovers before ' +
+      "2026-12-10): expenses were a share of sales, netted off the cash and booked as the employer's expenses.",
+  })
+  @Column({ name: 'expense_allowance_basis', type: 'varchar', length: 8, default: 'SOLD' })
+  expenseAllowanceBasis: 'SOLD' | 'PROFIT';
+
   @ApiPropertyOptional({
     example: '10.00',
     description:

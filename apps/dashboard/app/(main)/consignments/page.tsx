@@ -24,6 +24,8 @@ type Variant = 'pending' | 'accepted' | 'rejected' | 'cancelled';
 interface ConsignmentItem {
   id: string;
   productName: string;
+  variantLabel?: string | null;
+  piecesPerCarton?: number | null;
   quantity: number;
   agreedUnitPrice: string;
   actor?: { id: string; username: string } | null;
@@ -133,7 +135,11 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => consignmentsApi.cancel(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: QK.consignmentsOutgoing }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: QK.consignmentsOutgoing });
+      // A cancelled give puts its held goods back on the shelf.
+      qc.invalidateQueries({ queryKey: ['inventory'] });
+    },
   });
 
   const paged = data as Paged<ConsignmentRequest> | undefined;
@@ -154,9 +160,10 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         status: printRow?.status ?? '',
         note: printRow?.note ?? null,
         createdAt: printRow?.createdAt ?? '',
-        items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: ppcMap.get(it.productName) ?? null })),
+        // Each line's own carton size (sized products have one per size) and its size label.
+        items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: it.piecesPerCarton ?? ppcMap.get(it.productName) ?? null })),
         formatCurrency: fmt,
-        t: { title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+        t: { items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
     <div className="data-table-wrap">
@@ -292,9 +299,10 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         status: printRow?.status ?? '',
         note: printRow?.note ?? null,
         createdAt: printRow?.createdAt ?? '',
-        items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: ppcMap.get(it.productName) ?? null })),
+        // Each line's own carton size (sized products have one per size) and its size label.
+        items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: it.piecesPerCarton ?? ppcMap.get(it.productName) ?? null })),
         formatCurrency: fmt,
-        t: { title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+        t: { items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
     <div className="data-table-wrap">

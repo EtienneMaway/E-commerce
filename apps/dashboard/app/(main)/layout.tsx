@@ -92,6 +92,11 @@ const NAV_ICONS = [
   <svg key="branch-transfers" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
     <path d="M3 7h13l-3-3"/><path d="M21 17H8l3 3"/>
   </svg>,
+  <svg key="pending-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+    <rect x="3" y="8" width="18" height="13" rx="2"/>
+    <path d="M7 8V6a5 5 0 0 1 10 0v2"/>
+    <path d="M12 13v3"/>
+  </svg>,
   <svg key="custody" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
     <path d="M12 2l8 3v6c0 4.5-3.2 8.6-8 11-4.8-2.4-8-6.5-8-11V5z"/>
     <path d="M9 11.5l2 2 4-4"/>
@@ -271,6 +276,11 @@ function MainShell({ children }: { children: React.ReactNode }) {
         // limits it to the owner and the person in charge.
         ...(shopCount > 1 || !can('custody.manage')
           ? [{ href: '/branch-transfers', label: t.nav.branchTransfers, icon: icon('branch-transfers') }]
+          : []),
+        // Goods already taken off the shelf for gives and branch sends that the
+        // other side hasn't answered yet. Shown to whoever can give or send.
+        ...(can('consignments.send') || can('custody.manage') || can('custody.hold')
+          ? [{ href: '/pending-out', label: t.nav.pendingOut, icon: icon('pending-out') }]
           : []),
         { href: '/pricing', label: t.nav.pricing, icon: icon('pricing') },
       ],

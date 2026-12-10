@@ -4,8 +4,9 @@ import type { ActorContext } from '../common/types/actor-context';
 import { resolveGrantedServices } from '../common/services/service-catalog';
 
 /**
- * A mini's expenses are capped at a share of what they have SOLD this cycle —
- * not of the value they were handed — so the ceiling grows as they sell.
+ * A mini's expenses are capped at a share of their PROFIT this cycle — what
+ * they sold above the price agreed with the employer — and are paid from that
+ * profit; the full agreed value is still handed over.
  */
 describe('MiniSettlementsService.expenseAllowance', () => {
   const MINI = 'mini-1';
@@ -90,69 +91,77 @@ describe('MiniSettlementsService.expenseAllowance', () => {
     return { service, miniExpenseRepo };
   }
 
-  // 100 USD of goods sold at a locked 2700 FC/USD = 270 000 FC.
-  const SOLD_100_USD = [
+  // 10 pieces agreed at 10 USD, sold at 12 USD, locked 2700 FC/USD:
+  // sold value 100 USD = 270 000 FC; the mini's profit 20 USD = 54 000 FC.
+  const SOLD_WITH_PROFIT = [
+    { unitCost: '10.0000', qtySold: 10, profit: '20.0000', usdToFcRateSnapshot: '2700' },
+  ];
+  // Sold at exactly the agreed price — no markup at all.
+  const SOLD_AT_AGREED = [
     { unitCost: '10.0000', qtySold: 10, profit: '0.0000', usdToFcRateSnapshot: '2700' },
   ];
 
-  it('caps the budget at the set percentage of what has been sold', async () => {
-    const { service } = build('5', SOLD_100_USD);
+  it('caps the budget at the set percentage of the profit, not of the sales', async () => {
+    const { service } = build('30', SOLD_WITH_PROFIT);
     const allowance = await service.expenseAllowance(ctx);
+    expect(allowance.basis).toBe('PROFIT');
     expect(allowance.soldFc).toBe('270000.0000');
-    expect(allowance.allowanceFc).toBe('13500.0000'); // 5% of 270 000
-    expect(allowance.remainingFc).toBe('13500.0000');
+    expect(allowance.profitFc).toBe('54000.0000');
+    expect(allowance.allowanceFc).toBe('16200.0000'); // 30% of 54 000
+    expect(allowance.remainingFc).toBe('16200.0000');
   });
 
   it('shrinks what is left by what has already been claimed', async () => {
-    const { service } = build('5', SOLD_100_USD, [{ amount: '10000.0000' }]);
+    const { service } = build('30', SOLD_WITH_PROFIT, [{ amount: '10000.0000' }]);
     const allowance = await service.expenseAllowance(ctx);
     expect(allowance.spentFc).toBe('10000.0000');
-    expect(allowance.remainingFc).toBe('3500.0000');
+    expect(allowance.remainingFc).toBe('6200.0000');
   });
 
   it('leaves nothing to spend before anything is sold', async () => {
-    const { service } = build('5', []);
+    const { service } = build('30', []);
     const allowance = await service.expenseAllowance(ctx);
     expect(allowance.allowanceFc).toBe('0.0000');
     expect(allowance.remainingFc).toBe('0.0000');
   });
 
-  it('applies the 2% default when the employer has not changed it', async () => {
-    const { service } = build('2.00', SOLD_100_USD);
+  it('leaves nothing to spend when everything sold at the agreed price (no profit)', async () => {
+    const { service } = build('30', SOLD_AT_AGREED);
     const allowance = await service.expenseAllowance(ctx);
-    expect(allowance.pct).toBe('2.00');
-    expect(allowance.allowanceFc).toBe('5400.0000'); // 2% of 270 000
-    expect(allowance.remainingFc).toBe('5400.0000');
+    expect(allowance.soldFc).toBe('270000.0000');
+    expect(allowance.profitFc).toBe('0.0000');
+    expect(allowance.remainingFc).toBe('0.0000');
+    await expect(
+      service.createExpense(ctx, { amount: '1.0000', category: ExpenseCategory.TRANSPORT }),
+    ).rejects.toThrow(/of your profit/i);
   });
 
   it('never goes negative once claims exceed the ceiling', async () => {
-    const { service } = build('5', SOLD_100_USD, [{ amount: '20000.0000' }]);
+    const { service } = build('30', SOLD_WITH_PROFIT, [{ amount: '20000.0000' }]);
     const allowance = await service.expenseAllowance(ctx);
     expect(allowance.remainingFc).toBe('0.0000');
   });
 
   it('rejects an expense that would break the ceiling, and allows one that fits', async () => {
-    const { service, miniExpenseRepo } = build('5', SOLD_100_USD, [{ amount: '10000.0000' }]);
-    // 3 500 FC left of the 13 500 budget.
+    const { service, miniExpenseRepo } = build('30', SOLD_WITH_PROFIT, [{ amount: '10000.0000' }]);
+    // 6 200 FC left of the 16 200 budget.
     await expect(
-      service.createExpense(ctx, { amount: '4000.0000', category: ExpenseCategory.TRANSPORT }),
-    ).rejects.toThrow(/capped at 5% of what you have sold/i);
+      service.createExpense(ctx, { amount: '7000.0000', category: ExpenseCategory.TRANSPORT }),
+    ).rejects.toThrow(/capped at 30% of your profit/i);
     expect(miniExpenseRepo.save).not.toHaveBeenCalled();
 
     await expect(
-      service.createExpense(ctx, { amount: '3500.0000', category: ExpenseCategory.TRANSPORT }),
-    ).resolves.toMatchObject({ amount: '3500.0000' });
+      service.createExpense(ctx, { amount: '6200.0000', category: ExpenseCategory.TRANSPORT }),
+    ).resolves.toMatchObject({ amount: '6200.0000' });
   });
 
-  it('lets an employer lift the ceiling by setting a high percentage', async () => {
-    // There is no "no limit" any more — 100% means everything sold can go back
-    // out as expenses, which is as unrestricted as the model allows.
-    const { service } = build('100', SOLD_100_USD);
+  it('lets an employer allow the whole profit by setting 100%', async () => {
+    const { service } = build('100', SOLD_WITH_PROFIT);
     await expect(
-      service.createExpense(ctx, { amount: '270000.0000', category: ExpenseCategory.TRANSPORT }),
-    ).resolves.toMatchObject({ amount: '270000.0000' });
+      service.createExpense(ctx, { amount: '54000.0000', category: ExpenseCategory.TRANSPORT }),
+    ).resolves.toMatchObject({ amount: '54000.0000' });
     await expect(
-      service.createExpense(ctx, { amount: '270001.0000', category: ExpenseCategory.TRANSPORT }),
+      service.createExpense(ctx, { amount: '54001.0000', category: ExpenseCategory.TRANSPORT }),
     ).rejects.toThrow(/capped at 100%/i);
   });
 });

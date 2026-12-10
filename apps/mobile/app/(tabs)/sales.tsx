@@ -249,6 +249,7 @@ export default function SalesScreen() {
       variantId: row.variantId,
       variantLabel: row.variantLabel,
       qtySold: row.qtySold,
+      profitUsd: row.profit,
     });
 
   const historyPeriodOptions: { label: string; value: HistoryPeriod }[] = [

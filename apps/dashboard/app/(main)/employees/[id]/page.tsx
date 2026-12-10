@@ -1161,8 +1161,11 @@ function HandoverRow({ handover, onChange, liveRate, ppcMap }: { handover: MiniS
   const receive = parseFloat(handover.cashAmount) || 0;
   const given = receive + standing;
 
-  // Expenses the mini claimed on this handover (FC-native). They reduce the
-  // physical cash handed over and book as the owner's expenses on approval.
+  // Expenses the mini claimed on this handover (FC-native). Current rule
+  // (PROFIT): paid from the mini's own profit — the full value is handed over
+  // and nothing is your expense. Older handovers (SOLD): they reduced the cash
+  // and booked as your expenses on approval.
+  const fromProfit = handover.expenseAllowanceBasis === 'PROFIT';
   const expenses = handover.expenses ?? [];
   const expensesFc = expenses.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
   const fcStr = (n: number): string =>
@@ -1172,7 +1175,9 @@ function HandoverRow({ handover, onChange, liveRate, ppcMap }: { handover: MiniS
   // the owner actually receives from this handover. Falls back to a live-rate
   // conversion only for legacy handovers with no locked-FC snapshot.
   const soldFc = handover.cashAmountFc != null ? parseFloat(handover.cashAmountFc) : receive * liveRate;
-  const netPayFc = Math.max(0, soldFc - expensesFc);
+  const netPayFc = fromProfit ? soldFc : Math.max(0, soldFc - expensesFc);
+  // The mini's markup on what they sold this cycle, and what's left after their expenses.
+  const profitFc = (handover.soldLines ?? []).reduce((s, l) => s + (parseFloat(l.profitFc) || 0), 0);
 
   return (
     <div className="p-3 rounded-lg border" style={{ borderColor: 'rgba(127,127,127,0.15)', background: 'var(--card)' }}>
@@ -1220,7 +1225,7 @@ function HandoverRow({ handover, onChange, liveRate, ppcMap }: { handover: MiniS
                   {' '}· {t.employees.miniHoAllowanceAt(String(parseFloat(handover.expenseAllowancePct)))}
                 </span>
               )}
-              <span className="opacity-60"> · {t.employees.miniHoExpensesHint}</span>
+              <span className="opacity-60"> · {fromProfit ? t.employees.miniHoExpensesFromProfitHint : t.employees.miniHoExpensesHint}</span>
               <ul className="mt-0.5 ml-1 space-y-0.5">
                 {expenses.map((e) => (
                   <li key={e.id} className="opacity-70 capitalize">
@@ -1229,6 +1234,20 @@ function HandoverRow({ handover, onChange, liveRate, ppcMap }: { handover: MiniS
                   </li>
                 ))}
               </ul>
+            </div>
+          )}
+          {fromProfit && (handover.soldLines?.length ?? 0) > 0 && (
+            <div className="text-xs mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5">
+              <span>
+                <span className="opacity-60">{t.employees.miniHoProfitMade}: </span>
+                <span className="font-medium" style={{ color: 'var(--success)' }}>{fcStr(profitFc)}</span>
+              </span>
+              <span>
+                <span className="opacity-60">{t.employees.miniHoProfitKept}: </span>
+                <span className="font-semibold" style={{ color: profitFc - expensesFc >= 0 ? 'var(--success)' : 'var(--danger)' }}>
+                  {fcStr(profitFc - expensesFc)}
+                </span>
+              </span>
             </div>
           )}
           {/* Sales voided during this cycle. No amount is shown: a rejected sale
@@ -1316,7 +1335,9 @@ function ExpenseAllowanceControl({
 }) {
   const t = useT();
   const [editing, setEditing] = useState(false);
-  const [pct, setPct] = useState(employment.expenseAllowancePct ?? '2');
+  // Minis: a share of their profit (30% default); full employees: of the day's sales (2%).
+  const fallbackPct = daily ? '2' : '30';
+  const [pct, setPct] = useState(employment.expenseAllowancePct ?? fallbackPct);
 
   const m = useMutation({
     mutationFn: () => employmentsApi.setExpenseAllowance(employment.id, pct.trim()),
@@ -1326,8 +1347,8 @@ function ExpenseAllowanceControl({
     },
   });
 
-  // Trailing zeros off: "5", not "5.00". Always set, defaulting to 2%.
-  const current = employment.expenseAllowancePct ?? '2';
+  // Trailing zeros off: "5", not "5.00". Always set.
+  const current = employment.expenseAllowancePct ?? fallbackPct;
   const shown = String(parseFloat(current));
 
   return (
@@ -2095,6 +2116,7 @@ function RemoveExternalButton({
     const ok = await confirm({
       title: t.employees.removeConfirmTitle(displayName),
       description: t.employees.removeConfirmDescription,
+      highlights: [{ label: t.confirm.fieldPerson, value: displayName, emphasis: true }],
       confirmLabel: t.employees.remove,
       variant: 'danger',
     });

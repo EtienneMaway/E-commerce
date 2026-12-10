@@ -75,6 +75,9 @@ describe('InventoryService.getProductList shopBreakdown', () => {
       entryRepo: { find: jest.fn().mockResolvedValue(entries) },
       groupRepo: { find: jest.fn().mockResolvedValue([]) },
     });
+    // Nothing held in escrow in these cases.
+    jest.spyOn(svc as unknown as { pendingOutByProduct: () => Promise<Map<string, number>> }, 'pendingOutByProduct')
+      .mockResolvedValue(new Map());
     return svc;
   }
 

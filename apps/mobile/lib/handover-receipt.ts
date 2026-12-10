@@ -1,7 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
-import { BRAND, RECEIPT_FOOTER, escapeHtml, formatFc } from './receipt';
-import { breakdownQuantity, formatBreakdown, formatDate } from './utils';
+import { BRAND, RECEIPT_FOOTER, BLOCK_CSS, blocksHtml, escapeHtml, formatFc, productBlock, type ItemBlock } from './receipt';
+import { formatDate } from './utils';
 import type { ConsignmentSummary, MiniSettlementSummary } from './api';
 import { usePrinterStore } from '../store/printer.store';
 import {
@@ -40,8 +40,9 @@ export interface SlipParty {
 /** One product line, already reduced to FC (no exchange-rate math in here). */
 export interface ReceivedGoodsLine {
   readonly productName: string;
-  /** Human breakdown, e.g. "2 ctn + 3 pcs" (from formatBreakdown). */
-  readonly qtyLabel: string;
+  /** Pieces received. */
+  readonly qty: number;
+  readonly piecesPerCarton: number | null;
   readonly unitPriceFc: number;
   readonly lineTotalFc: number;
 }
@@ -58,14 +59,15 @@ export interface ReceivedGoodsSlip {
 
 export interface HandoverReturnLine {
   readonly productName: string;
-  readonly qtyLabel: string;
+  readonly qty: number;
 }
 
 /** One sold product line on the handover receipt — the FC amount is the cash
  *  contribution (agreed value), so the section sums to the cash total. */
 export interface HandoverSoldLine {
   readonly productName: string;
-  readonly qtyLabel: string;
+  readonly qty: number;
+  readonly piecesPerCarton: number | null;
   readonly amountFc: number;
 }
 
@@ -81,7 +83,7 @@ export interface HandoverExpenseSlipLine {
  *  correction; it contributes nothing to the cash. */
 export interface HandoverRejectedSlipLine {
   readonly productName: string;
-  readonly qtyLabel: string;
+  readonly qty: number;
   readonly amountFc: number;
   readonly reason: string | null;
 }
@@ -97,9 +99,16 @@ export interface ApprovedHandoverSlip {
   readonly cashHandedOverFc: number;
   /** Products sold this cycle (itemizes the cash). Empty for pre-snapshot handovers. */
   readonly sold: HandoverSoldLine[];
-  /** Expenses claimed on this handover — deducted from `cashHandedOverFc` to
-   *  print the net cash actually handed over. Empty when none were claimed. */
+  /** Expenses claimed on this handover. Empty when none were claimed. */
   readonly expenses: HandoverExpenseSlipLine[];
+  /**
+   * true (current rule): the expenses came out of the mini's profit — the CASH
+   * is the full agreed value and a "your profit" section shows profit, expenses
+   * and profit kept. false (handovers before the change): expenses netted the cash.
+   */
+  readonly expensesFromProfit: boolean;
+  /** The mini's profit on the sold goods this cycle, FC. */
+  readonly profitFc: number;
   /** Sales rejected as mistakes this cycle. Empty when there were none (and on
    *  handovers predating the feature). */
   readonly rejected: HandoverRejectedSlipLine[];
@@ -132,9 +141,12 @@ export function toApprovedHandoverSlip(
     reference: settlement.id.slice(0, 6).toUpperCase(),
     note: settlement.note ?? undefined,
     cashHandedOverFc: cashFc,
+    expensesFromProfit: settlement.expenseAllowanceBasis === 'PROFIT',
+    profitFc: (settlement.soldLines ?? []).reduce((sum, l) => sum + (parseFloat(l.profitFc) || 0), 0),
     sold: (settlement.soldLines ?? []).map((l) => ({
       productName: l.variantLabel ? `${l.productName} · ${l.variantLabel}` : l.productName,
-      qtyLabel: formatBreakdown(breakdownQuantity(l.qtySold, l.piecesPerCarton)),
+      qty: l.qtySold,
+      piecesPerCarton: l.piecesPerCarton,
       amountFc: parseFloat(l.agreedValueFc) || 0,
     })),
     expenses: (settlement.expenses ?? []).map((e) => ({
@@ -144,13 +156,13 @@ export function toApprovedHandoverSlip(
     })),
     rejected: (settlement.rejectedLines ?? []).map((l) => ({
       productName: l.variantLabel ? `${l.productName} · ${l.variantLabel}` : l.productName,
-      qtyLabel: formatBreakdown(breakdownQuantity(l.qtySold, null)),
+      qty: l.qtySold,
       amountFc: parseFloat(l.agreedValueFc) || 0,
       reason: l.reason,
     })),
     returns: settlement.items.map((it) => ({
       productName: it.variantLabel ? `${it.productName} · ${it.variantLabel}` : it.productName,
-      qtyLabel: formatBreakdown(breakdownQuantity(it.quantity, null)),
+      qty: it.quantity,
     })),
   };
 }
@@ -171,7 +183,8 @@ export function toReceivedGoodsSlip(
     const unitFc = (parseFloat(it.agreedUnitPrice) || 0) * r;
     return {
       productName: it.variantLabel ? `${it.productName} · ${it.variantLabel}` : it.productName,
-      qtyLabel: formatBreakdown(breakdownQuantity(it.quantity, it.piecesPerCarton ?? null)),
+      qty: it.quantity,
+      piecesPerCarton: it.piecesPerCarton ?? null,
       unitPriceFc: unitFc,
       lineTotalFc: unitFc * it.quantity,
     };
@@ -185,6 +198,43 @@ export function toReceivedGoodsSlip(
     items,
     totalOwedFc: items.reduce((s, i) => s + i.lineTotalFc, 0),
   };
+}
+
+/* ── Product blocks for the slips (shared by the HTML and ESC/POS paths) ── */
+
+export function receivedGoodsBlocks(slip: ReceivedGoodsSlip): ItemBlock[] {
+  return slip.items.map((it, i) =>
+    productBlock(
+      { name: it.productName, qty: it.qty, piecesPerCarton: it.piecesPerCarton, unitPriceFc: it.unitPriceFc, totalFc: it.lineTotalFc },
+      i,
+    ),
+  );
+}
+
+/** Sold lines: cartons + pieces, carton and piece price (agreed value ÷ pieces), line value. */
+export function soldBlocks(slip: ApprovedHandoverSlip): ItemBlock[] {
+  return slip.sold.map((l, i) =>
+    productBlock(
+      {
+        name: l.productName,
+        qty: l.qty,
+        piecesPerCarton: l.piecesPerCarton,
+        unitPriceFc: l.qty > 0 ? l.amountFc / l.qty : null,
+        totalFc: l.amountFc,
+      },
+      i,
+    ),
+  );
+}
+
+/** Returned goods: quantity only — returns carry no price on this slip. */
+export function returnBlocks(slip: ApprovedHandoverSlip): ItemBlock[] {
+  return slip.returns.map((r, i) => productBlock({ name: r.productName, qty: r.qty }, i));
+}
+
+/** Rejected sales: quantity and reason, deliberately no amount (a voided sale owes nothing). */
+export function rejectedBlocks(slip: ApprovedHandoverSlip): ItemBlock[] {
+  return slip.rejected.map((r, i) => productBlock({ name: r.productName, qty: r.qty, note: r.reason }, i));
 }
 
 /** Receipt text is deliberately hardcoded English regardless of app locale
@@ -265,11 +315,11 @@ function wrapSlipHtml(subtitle: string, body: string): string {
     .meta { font-size: 10.5px; }
     .meta-row { display: flex; justify-content: space-between; }
     .meta-row .label { color: #555; }
-    .row.item { margin: 1.2mm 0; }
     .line { display: flex; justify-content: space-between; gap: 4mm; }
     .line .name { flex: 1; text-transform: capitalize; word-break: break-word; }
     .line .amount { white-space: nowrap; font-weight: 700; }
     .line.sub { font-size: 10.5px; color: #444; }
+    ${BLOCK_CSS}
     .total-row {
       display: flex;
       justify-content: space-between;
@@ -309,20 +359,7 @@ function wrapSlipHtml(subtitle: string, body: string): string {
 export function buildReceivedGoodsHtml(slip: ReceivedGoodsSlip): string {
   const fromLine = partyLine(slip.from);
   const fromHandle = partyHandleLine(slip.from);
-  const itemRows = slip.items
-    .map(
-      (it) => `
-        <div class="row item">
-          <div class="line">
-            <span class="name">${escapeHtml(it.productName)}</span>
-            <span class="amount">${formatFc(it.lineTotalFc)}</span>
-          </div>
-          <div class="line sub">
-            <span>&nbsp;&nbsp;${escapeHtml(it.qtyLabel)} × ${formatFc(it.unitPriceFc)}</span>
-          </div>
-        </div>`,
-    )
-    .join('');
+  const itemRows = blocksHtml(receivedGoodsBlocks(slip));
 
   const body = `
   <div class="section">From</div>
@@ -352,20 +389,7 @@ export function buildReceivedGoodsHtml(slip: ReceivedGoodsSlip): string {
 export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
   const toLine = partyLine(slip.to);
   const toHandle = partyHandleLine(slip.to);
-  const soldRows = slip.sold
-    .map(
-      (s) => `
-        <div class="row item">
-          <div class="line">
-            <span class="name">${escapeHtml(s.productName)}</span>
-            <span class="amount">${formatFc(s.amountFc)}</span>
-          </div>
-          <div class="line sub">
-            <span>&nbsp;&nbsp;${escapeHtml(s.qtyLabel)}</span>
-          </div>
-        </div>`,
-    )
-    .join('');
+  const soldRows = blocksHtml(soldBlocks(slip));
   const soldSection = slip.sold.length
     ? `
   <div class="section">Products sold</div>
@@ -384,22 +408,11 @@ export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
     .join('');
   const expensesSection = slip.expenses.length
     ? `
-  <div class="section">Expenses claimed</div>
+  <div class="section">${slip.expensesFromProfit ? 'Expenses (paid from your profit)' : 'Expenses claimed'}</div>
   <div class="items">${expenseRows}</div>
   <hr class="divider" />`
     : '';
-  const rejectedRows = slip.rejected
-    .map(
-      (r) => `
-        <div class="row item">
-          <div class="line">
-            <span class="name">${escapeHtml(r.productName)}</span>
-            <span class="muted">${escapeHtml(r.qtyLabel)}</span>
-          </div>
-          ${r.reason ? `<div class="line sub"><span>&nbsp;&nbsp;${escapeHtml(r.reason)}</span></div>` : ''}
-        </div>`,
-    )
-    .join('');
+  const rejectedRows = blocksHtml(rejectedBlocks(slip));
   // No amount column on purpose: a rejected sale owes nothing, and printing a
   // figure beside it would read as money the mini still has to hand over.
   const rejectedSection = slip.rejected.length
@@ -408,19 +421,20 @@ export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
   <div class="items">${rejectedRows}</div>
   <hr class="divider" />`
     : '';
-  const netCashFc = slip.cashHandedOverFc - expensesTotalFc;
+  // Current rule: the full agreed value is handed over; expenses are the mini's.
+  const netCashFc = slip.expensesFromProfit ? slip.cashHandedOverFc : slip.cashHandedOverFc - expensesTotalFc;
+  const profitSection = slip.expensesFromProfit
+    ? `
+  <div class="section">Your profit</div>
+  <div class="line sub"><span>Profit made</span><span>${formatFc(slip.profitFc)}</span></div>
+  ${expensesTotalFc > 0 ? `<div class="line sub"><span>Your expenses</span><span>- ${formatFc(expensesTotalFc)}</span></div>` : ''}
+  <div class="line"><span class="name"><b>Profit you keep</b></span><span class="amount">${formatFc(slip.profitFc - expensesTotalFc)}</span></div>
+  <hr class="divider" />`
+    : '';
   const returnRows =
     slip.returns.length === 0
       ? '<div class="line sub"><span>&nbsp;&nbsp;None — everything was sold.</span></div>'
-      : slip.returns
-          .map(
-            (r) => `
-        <div class="line">
-          <span class="name">${escapeHtml(r.productName)}</span>
-          <span class="muted">${escapeHtml(r.qtyLabel)}</span>
-        </div>`,
-          )
-          .join('');
+      : blocksHtml(returnBlocks(slip));
 
   const body = `
   <div class="section">To</div>
@@ -439,7 +453,7 @@ export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
   ${soldSection}
   ${expensesSection}
   ${
-    expensesTotalFc > 0
+    !slip.expensesFromProfit && expensesTotalFc > 0
       ? `<div class="line sub"><span>Cash for sold goods</span><span>${formatFc(slip.cashHandedOverFc)}</span></div>
   <div class="line sub"><span>Expenses</span><span>- ${formatFc(expensesTotalFc)}</span></div>`
       : ''
@@ -449,6 +463,7 @@ export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
     <span>${formatFc(netCashFc)}</span>
   </div>
   <hr class="divider" />
+  ${profitSection}
 
   <div class="section">Items returned</div>
   <div class="items">${returnRows}</div>

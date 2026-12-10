@@ -95,6 +95,12 @@ export interface ProductSummary {
    * (e.g. only consigned-in goods), which means it can't be restocked here.
    */
   restockBase?: RestockBase | null;
+  /**
+   * Pieces of this product already taken off the shelf and held in escrow:
+   * pending consignments (gives to debtors/minis) plus branch sends in transit.
+   * Not in `totalAvailable`; comes back if the give/transfer is rejected or cancelled.
+   */
+  pendingOut?: number;
 }
 
 /** The prices and pricing percentages a restock reuses when not changing them. */
@@ -289,6 +295,13 @@ export class InventoryService {
     // ---- Sized products: one summary per group ----
     summaries.push(...(await this.groupSummaries(ctx, sizedEntries)));
 
+    // ---- Held in escrow (pending gives + branch sends in transit) ----
+    const held = await this.pendingOutByProduct(ctx);
+    for (const sm of summaries) {
+      const n = held.get(sm.productName.toLowerCase());
+      if (n) sm.pendingOut = n;
+    }
+
     if (ctx.shopScope === 'all') {
       const perShop = new Map<string, Map<string, number>>();
       for (const e of this.sellableOf(entries)) {
@@ -450,6 +463,46 @@ export class InventoryService {
     }
 
     return summaries;
+  }
+
+  /**
+   * Pieces held in escrow per product name (lowercase), for the product list:
+   * escrowed consignments still PENDING (what their draws took) and branch
+   * transfers IN_TRANSIT from this branch. Sized products count under their
+   * group name, which is what their lines are stored as.
+   */
+  private async pendingOutByProduct(ctx: ActorContext): Promise<Map<string, number>> {
+    const shop = ctx.shopId;
+    const [gives, sends] = await Promise.all([
+      this.dataSource
+        .createQueryBuilder()
+        .select('LOWER(i.product_name)', 'name')
+        .addSelect('COALESCE(SUM(d.quantity), 0)', 'qty')
+        .from('consignment_lot_draws', 'd')
+        .innerJoin('consignment_items', 'i', 'i.id = d.item_id')
+        .innerJoin('consignment_requests', 'r', 'r.id = i.consignment_request_id')
+        .where('r.supplier_org_id = :orgId', { orgId: ctx.orgId })
+        .andWhere(shop ? 'r.supplier_shop_id = :shop' : '1=1', { shop })
+        .andWhere('r.supplier_id = :owner', { owner: ctx.effectiveOwnerId })
+        .andWhere("r.status = 'PENDING'")
+        .andWhere('r.stock_held = true')
+        .groupBy('LOWER(i.product_name)')
+        .getRawMany<{ name: string; qty: string }>(),
+      this.dataSource
+        .createQueryBuilder()
+        .select('LOWER(i.product_name)', 'name')
+        .addSelect('COALESCE(SUM(i.quantity), 0)', 'qty')
+        .from('branch_transfer_items', 'i')
+        .innerJoin('branch_transfers', 't', 't.id = i.transfer_id')
+        .where('t.org_id = :orgId', { orgId: ctx.orgId })
+        .andWhere(shop ? 't.from_shop_id = :shop' : '1=1', { shop })
+        .andWhere("t.status = 'IN_TRANSIT'")
+        .groupBy('LOWER(i.product_name)')
+        .getRawMany<{ name: string; qty: string }>(),
+    ]);
+    const out = new Map<string, number>();
+    for (const r of [...gives, ...sends]) out.set(r.name, (out.get(r.name) ?? 0) + Number(r.qty));
+    return out;
   }
 
   async addPersonal(
@@ -937,6 +990,25 @@ export class InventoryService {
     if (await this.branchTransfers.productInTransit(ctx.orgId, requireShop(ctx), oldNorm)) {
       throw new BadRequestException(
         'Cannot rename while this product is in transit between branches. Wait until the transfer is received or rejected.',
+      );
+    }
+
+    // A pending give carries the old name on its lines (and, with escrow, holds
+    // stock taken from these lots). Renaming now would confirm it under a name
+    // this shop no longer uses.
+    const pendingGive = await this.dataSource
+      .createQueryBuilder()
+      .select('1')
+      .from('consignment_items', 'i')
+      .innerJoin('consignment_requests', 'r', 'r.id = i.consignment_request_id')
+      .where('r.supplier_org_id = :orgId', { orgId: ctx.orgId })
+      .andWhere('r.supplier_shop_id = :shopId', { shopId: requireShop(ctx) })
+      .andWhere('r.status = :pending', { pending: 'PENDING' })
+      .andWhere('LOWER(i.product_name) = :name', { name: oldNorm.toLowerCase() })
+      .getRawOne();
+    if (pendingGive) {
+      throw new BadRequestException(
+        'Cannot rename while a give of this product is waiting for confirmation. Wait until it is accepted, rejected or cancelled.',
       );
     }
 

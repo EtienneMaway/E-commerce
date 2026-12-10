@@ -574,6 +574,35 @@ button:not(.btn):not(.toggle-switch):focus-visible {
 
 /* ─── Table ─────────────────────────────────────────────────────────────────── */
 
+/* Confirmation popup (components/ui/ConfirmDialog.tsx): quick fade + lift. */
+@keyframes confirm-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes confirm-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } to { opacity: 1; transform: none; } }
+.confirm-backdrop { animation: confirm-fade 140ms ease-out; }
+.confirm-panel { animation: confirm-pop 180ms cubic-bezier(0.16, 1, 0.3, 1); }
+@media (prefers-reduced-motion: reduce) { .confirm-backdrop, .confirm-panel { animation: none; } }
+
+/* Plain <table className="data-table"> (branch transfers, custody): the same
+   look as the .data-table-* classes below. In a layer so utilities on a cell
+   (text-right, tabular-nums…) still win. */
+@layer components {
+  .data-table { border-collapse: collapse; }
+  .data-table thead tr { background: var(--surface); border-bottom: 1px solid var(--border); }
+  .data-table th {
+    padding: 11px 16px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .data-table td { padding: 12px 16px; font-size: 13px; color: var(--foreground); }
+  .data-table tbody tr { border-bottom: 1px solid var(--border-subtle); transition: background-color 0.15s ease; }
+  .data-table tbody tr:last-child { border-bottom: none; }
+  .data-table tbody tr:hover { background: var(--surface); }
+}
+
 .data-table-wrap {
   border-radius: 16px;
   border: 1px solid var(--border);

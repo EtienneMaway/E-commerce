@@ -245,7 +245,7 @@ TypeScript path alias: `@/*` resolves to the dashboard app root.
 Dashboard also has `store/currency.store.ts` (Zustand) for the USD/FC display toggle.
 
 ### Components
-- **Buttons: always `components/ui/Button.tsx`, never a raw `<button>`.** Variants `primary | secondary | ghost | danger | success | link | pill | icon | plain`, sizes `sm | md | lg`, plus `active` (selected pill/tab), `loading`/`loadingText`, `iconLeft`/`iconRight`, `fullWidth`, `tone="danger"` (red link/ghost/icon). It defaults to `type="button"` — pass `type="submit"` inside forms. `plain` adds no styling (menu items, nav links, input-looking pickers keep their own classes) but still gets the shared cursor/focus. Real buttons, pills and icon buttons get a soft click ripple (plain DOM span, transform/opacity only, skipped under reduced motion); `link` and `plain` don't. On/off switches use `components/ui/Switch.tsx`. Styles live next to `.btn` in `app/globals.css`, which also gives every clickable control a pointer cursor and buttons a uniform hover/press effect. Dashboard only — mobile has its own `components/ui/Button.tsx`.
+- **Buttons: always `components/ui/Button.tsx`, never a raw `<button>`.** Variants `primary | secondary | ghost | danger | success | link | pill | icon | plain`, sizes `sm | md | lg`, plus `active` (selected pill/tab), `loading`/`loadingText`, `iconLeft`/`iconRight`, `fullWidth`, `tone="danger"` (red link/ghost/icon). It defaults to `type="button"` — pass `type="submit"` inside forms. `plain` adds no styling (menu items, nav links, input-looking pickers keep their own classes) but still gets the shared cursor/focus. Real buttons, pills and icon buttons get a soft click ripple (plain DOM span, transform/opacity only, skipped under reduced motion); `link` and `plain` don't. On/off switches use `components/ui/Switch.tsx`. Confirmations use `useConfirm()` (`components/ui/ConfirmDialog.tsx`): give a short `description` lead, put the figures the decision hangs on in `highlights` (one with `emphasis`), and anything that must not be missed in `warning`; `variant` is `default | success | warning | danger`. Styles live next to `.btn` in `app/globals.css`, which also gives every clickable control a pointer cursor and buttons a uniform hover/press effect. Dashboard only — mobile has its own `components/ui/Button.tsx`.
 - shadcn/ui components for tables, dialogs, forms
 - Recharts for all charts
 - Keep page files thin — extract components to `components/`
@@ -258,7 +258,7 @@ Dashboard also has `store/currency.store.ts` (Zustand) for the USD/FC display to
 4. **Atomic operations**: Receiving stock + updating debt must be in a single DB transaction. Same for recording a sale + decrementing stock. Same for renaming a product (cascades across `inventory_entries`, `sale_transactions`, `external_transactions`, `product_prices` in one transaction — see `inventory.service.ts:renameProduct`).
 5. **Decimal precision**: All monetary calculations use `decimal.js` or TypeORM `decimal` columns. Never use JavaScript `number` for money. API responses serialize decimal columns as **strings** — parse with `decimal.js` or `parseFloat` on the client, never coerce directly to `number`.
 6. **Product name normalization**: Product names are stored and compared in lowercase. Normalize on write.
-7. **Consignment stock deduction**: Stock is only deducted from the supplier when the debtor confirms (`PATCH /consignments/:id/confirm`). Never on creation.
+7. **Consignment escrow** (changed 2026-12-10): stock leaves the giver's shelf **when the give is created**, not at confirm, so the same pieces can't be sold or given twice. Each line records which lots it drew (`consignment_lot_draws`, migration 046) and the request gets `stock_held = true`. Confirm only books the goods to the recipient; reject/cancel put every draw back on its exact lot (`CONSIGN_ESCROW_RETURN_IN`). Confirm/reject/cancel lock the request and re-check PENDING inside the transaction. Gives created before migration 046 have `stock_held = false` and keep the old path (deducted at confirm). Renaming a product is blocked while a give of it is pending.
 8. **Rename product**: Allowed only when no `CONSIGNED_IN`/`CONSIGNED_OUT` entries have `quantityRemaining > 0` for the product. Renames touch only owner-controlled tables — settled consignment rows keep the old name (counterparty's record).
 9. **Currency**: The app supports dual-currency display (USD and FC — Congolese Franc). Exchange rates are stored in the `ExchangeRate` entity and managed via the `currency` module. The `currency.store.ts` in dashboard and `currency.ts` lib in both apps handle client-side conversion. The currency model is non-trivial — see "Currency & Cash Mental Model" below before touching expense, withdrawal, sale or pricing math.
 
@@ -297,7 +297,9 @@ The withdrawal and expense caps use this. Withdrawals are capped by `availableBu
 - An expense removes its full ledger-USD value.
 - A **take-out** (withdrawal, payment to another branch) removes the same *share* of profit as its share of cash: emptying the till empties the profit, and later sales refill it. A withdrawal is never a debt against future profit — the old `totalProfit − expenses − withdrawals` formula blocked every expense after an owner withdrew handover cash to restock.
 - Order matters, so events are bucketed between take-outs (SQL count of take-outs at or before each row's `created_at`). `totalProfit` is still reported (accrual) but no longer drives the cap.
-- Employee allowances (mini per handover cycle, full employee per day, owner-set %) are separate caps and unchanged.
+- Employee allowances (owner-set %, per employment) are separate caps:
+  - **Full employee**: % of what they sold that calendar day (2% default), booked as the owner's expenses. Unchanged.
+  - **Mini (changed 2026-12-10)**: % of the mini's **profit** this handover cycle — Σ (sale price − price agreed with the owner) — 30% default (`MINI_EXPENSE_ALLOWANCE_PCT_DEFAULT`). No profit ⇒ nothing to spend. The mini pays expenses from that profit and hands over the **full agreed value**; on approval nothing books as the owner's expense. Each handover seals `expense_allowance_pct` + `expense_allowance_basis` (migration 047): `PROFIT` = current rule, `SOLD` = older handovers, which still net the cash and book owner expenses. Clients key off `expensesDeducted === false` (preview/stats) or the basis (history/receipts). Offline mobile limit: `lib/mini-allowance.ts` (snapshot `profitFc` + offline sales' markup − rejected sales' profit).
 - **"Left to spend" popup** (dashboard `SpendRemainingDialog` on `/expenses`; mobile `SpendRemainingButton` on the expenses screen and `MiniExpensesView`) shows the headroom in FC and USD. The math lives in `lib/spend-remaining.ts` — an identical copy in each app, tested in `apps/mobile/__tests__/spend-remaining.test.ts`; change both. It takes the smaller of every limit that applies (profit in the till, a full employee's daily allowance, a mini's round allowance); USD from the business limit is `× systemRate ÷ marketRate` because USD expenses buy dollars at the Current Market Rate. Mobile also subtracts expenses queued offline.
 
 **Display vs ledger USD diverge on the expenses page only.** The `/expenses` page renders all USD figures (top KPI, totals, per-row, byCategory) at the **Current Market Rate** — what FC outflows are realistically worth in USD — via the dedicated `totalExpensesAtBuyingRate` field on `CashPosition` and a local `fmtExpenseUsdAtBuyingRate` helper. The ledger (`totalExpenses`, all caps, profit math) still uses the System Rate. Don't conflate the two.
@@ -320,6 +322,7 @@ Inventory and pricing endpoints frequently touched:
 - `PATCH /inventory/:id/selling-price` — change selling price on a single entry.
 - `POST /inventory/:entryId/adjust` — typed stock adjustment (damage, recount, customer return, supplier return, etc.).
 - `GET /consignments/last-prices?debtorUserId=` — last price each product (and size) was given to one recipient (mini or debtor) at, read from the give history (newest give, any status; this branch, or every branch under All branches). `SendConsignmentDialog` starts each row there (first give: the selling price; whole-carton rows rebuild the carton price from each size's last price) and hides the price editors behind a "Change price" toggle. Dashboard only — mobile has no give form.
+- **Pending outgoing** (dashboard `/pending-out`, sidebar under Stock & Sales): every batch held in escrow — pending gives (`GET /consignments/outgoing?status=PENDING`) and branch sends in transit — with per-product lines, totals and Cancel. `GET /inventory/products` returns `pendingOut` (pieces held) per product; the Inventory list shows it as a chip.
 - `GET /dashboard/alerts` — homepage alert feed. Alert types: `overdue_debtor`, `low_stock`, `pending_consignment`, `inverted_exchange_rates`, `amended_sale`, `incoming_branch_transfer`, `pending_branch_payment`.
 
 ## Branch transfers (same business, branch A → branch B)
@@ -346,13 +349,14 @@ See `BRANCH_TRANSFER_PLAN.md`. Only the owner or the branch's OPEN custodian may
 ## Consignment Status Lifecycle
 
 ```
-[PENDING] → debtor confirms  → [ACCEPTED]   (stock deducted, entries created, DebtorCredit upserted)
-          → debtor rejects   → [REJECTED]   (no side effects)
-          → supplier cancels → [CANCELLED]  (only allowed while PENDING)
+create    → [PENDING]    (stock taken off the giver's shelf into escrow)
+[PENDING] → debtor confirms  → [ACCEPTED]   (entries created, DebtorCredit upserted; no second deduction)
+          → debtor rejects   → [REJECTED]   (escrowed goods back on their lots)
+          → supplier cancels → [CANCELLED]  (escrowed goods back on their lots; only while PENDING)
 ```
 
 On confirmation (atomic transaction):
-- Deducts qty from supplier's stock (SUPPLIER-first priority)
+- Escrowed gives: nothing to deduct (done at create, SUPPLIER-first). Older gives: deducts qty from supplier's stock (SUPPLIER-first priority)
 - Creates `InventoryEntry (CONSIGNED_OUT)` on supplier's books
 - Creates `InventoryEntry (CONSIGNED_IN)` on debtor's books
 - Upserts `DebtorCredit` for supplier (owner) ↔ debtor pair

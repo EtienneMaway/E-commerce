@@ -1,0 +1,897 @@
+// =============================================================================
+//  Trading App — database schema
+//  Paste into https://dbdiagram.io/d  (Import > DBML, or just paste in the editor)
+//
+//  Shows the TARGET state: today's schema plus everything agreed in
+//  MULTI_SHOP_PLAN.md. Anything not yet built is marked [NEW] or [PLANNED].
+//  Keep this file updated as tables change — it is meant to be edited by hand.
+//
+//  Legend
+//    [NEW]      table or column that does not exist yet (multi-shop plan)
+//    [DROPPED]  column removed by the multi-shop plan (shown for orientation)
+//    tenancy    org_id + shop_id — which books a row belongs to
+//    person     actor_id, supplier_user_id, … — who did it / who it is about
+//
+//  Last updated: 2026-09-10
+// =============================================================================
+
+Project trading_app {
+  database_type: 'PostgreSQL'
+  Note: '''
+  Inventory, credit trading and financial reconciliation for small traders.
+  Money columns are decimal(14,4) — four decimal places, not two.
+  API serialises decimals as STRINGS; parse with decimal.js on the client.
+  '''
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  ENUMS
+// ─────────────────────────────────────────────────────────────────────────────
+
+Enum inventory_source {
+  PERSONAL
+  SUPPLIER
+  CONSIGNED_OUT
+  CONSIGNED_IN
+}
+
+Enum consignment_status {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+Enum employment_tier {
+  FULL          [note: 'Dashboard + mobile. Resolves to FULL_EMPLOYEE actor tier.']
+  SALES_ONLY    [note: 'Mobile-only mini employee. Resolves to MINI_EMPLOYEE.']
+}
+
+Enum employment_status {
+  PENDING
+  ACTIVE
+  REJECTED
+  TERMINATION_REQUESTED
+  TERMINATED
+}
+
+Enum payment_direction {
+  OWNER_TO_SUPPLIER
+  DEBTOR_TO_OWNER
+}
+
+Enum payment_status {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum mini_settlement_status {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+Enum salary_payment_kind {
+  MONTHLY
+  COMMISSION
+}
+
+Enum salary_payment_status {
+  PENDING_CONFIRMATION
+  CONFIRMED
+  REJECTED
+  CANCELLED
+}
+
+Enum expense_category {
+  TRANSPORT
+  RENT
+  UTILITIES
+  COMMUNICATION
+  STAFF
+  PACKAGING
+  MARKETING
+  TAXES
+  MAINTENANCE
+  MEALS
+  OTHER
+}
+
+Enum money_currency {
+  USD
+  FC
+}
+
+Enum external_contact_role {
+  DEBTOR
+  SUPPLIER
+  BOTH
+}
+
+Enum external_transaction_type {
+  PRODUCT_OUT
+  PAYMENT_IN
+  PRODUCT_IN
+  PAYMENT_OUT
+}
+
+Enum stock_movement_reason {
+  PURCHASE
+  RECEIVE_SUPPLIER
+  CUSTOMER_RETURN
+  RECOUNT_UP
+  OTHER_IN
+  EXTERNAL_IN
+  CONSIGN_RETURN_IN
+  SALE_REJECTED
+  SALE
+  CONSIGN_OUT
+  CONSIGN_RETURN_OUT
+  EXTERNAL_OUT
+  DAMAGE
+  LOSS
+  THEFT
+  EXPIRY
+  SUPPLIER_RETURN
+  INTERNAL_USE
+  RECOUNT_DOWN
+  OTHER_OUT
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  IDENTITY & TENANCY
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table users {
+  id uuid [pk]
+  username varchar [unique, not null]
+  email varchar [unique, null]
+  phone varchar [unique, null]
+  password_hash varchar [not null, note: 'select:false — never shipped to clients']
+  name varchar [null]
+  date_of_birth date [null]
+  role varchar [null, note: 'Display-only job title, not a permission']
+  is_mini_employee boolean [not null, default: false]
+  is_external_employee boolean [not null, default: false, note: 'Payroll-only record, never logs in']
+  created_at timestamp [not null]
+  deleted_at timestamp [null, note: 'Soft delete, 7-day grace window']
+  anonymized_at timestamp [null, note: 'PII cleared; ROW IS KEPT so counterparty history survives']
+
+  Note: '''
+  The account and the login. NOT the business — see organizations.
+  Never hard-deleted: purgeExpiredAccounts anonymises instead, which is what
+  keeps actor_id and every counterparty reference from dangling.
+  '''
+}
+
+Table organizations {
+  id uuid [pk, note: '[NEW]']
+  owner_user_id uuid [not null, note: 'The account that administers the business']
+  pending_owner_user_id uuid [null, note: 'Ownership transfer awaiting acceptance']
+  name varchar [not null, note: 'Business name. Printed on receipts at every branch.']
+  tax_id varchar [null]
+  logo_url varchar [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: '''
+  [NEW] The business. One per user today; a membership table can be added later
+  for co-ownership without touching anything else.
+
+  Billing lands here as additive columns (plan, status, shop_limit,
+  current_period_end, billing_email) — that is the property the table buys.
+
+  Labelled "Business" / "Entreprise" in the UI, never "Organization".
+  '''
+}
+
+Table organization_ownership_history {
+  id uuid [pk, note: '[NEW]']
+  org_id uuid [not null]
+  from_user_id uuid [null, note: 'NULL for the founding row']
+  to_user_id uuid [not null]
+  transferred_at timestamp [not null]
+  note varchar [null]
+
+  Note: '''
+  [NEW] Append-only succession record. actor_id tells you who DID a thing;
+  it never tells you who was responsible for the business at the time.
+  That is the one fact that cannot be reconstructed afterwards.
+  '''
+}
+
+Table shops {
+  id uuid [pk, note: '[NEW]']
+  org_id uuid [not null]
+  name varchar [not null]
+  address varchar [null]
+  phone varchar [null]
+  city varchar [null]
+  note varchar [null]
+  receipt_header varchar [null]
+  receipt_footer varchar [null]
+  is_default boolean [not null, default: false]
+  archived_at timestamp [null, note: 'Closed branch: readable forever, writable never']
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (org_id, name) [unique, name: 'UQ_shops_org_name']
+    (id, org_id) [unique, name: 'UQ_shops_id_org', note: 'Target of the composite FKs below']
+    (org_id) [unique, name: 'UQ_shops_one_default', note: 'PARTIAL: WHERE is_default']
+  }
+
+  Note: '''
+  [NEW] A branch, and the unit of books. Every scoped table carries
+  (org_id, shop_id) referencing (shops.org_id, shops.id) as a COMPOSITE FK, so
+  the database refuses a row whose org and shop disagree.
+
+  Exactly one is_default per org, held by a partial unique index rather than by
+  discipline — every request without an X-Shop-Id header depends on it.
+  '''
+}
+
+Ref: organizations.owner_user_id > users.id
+Ref: organizations.pending_owner_user_id > users.id
+Ref: shops.org_id > organizations.id [delete: cascade]
+Ref: organization_ownership_history.org_id > organizations.id [delete: cascade]
+Ref: organization_ownership_history.from_user_id > users.id
+Ref: organization_ownership_history.to_user_id > users.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  STOCK
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table inventory_entries {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW] tenancy']
+  shop_id uuid [not null, note: '[NEW] tenancy']
+  // owner_id uuid                      [DROPPED] replaced by (org_id, shop_id)
+  source inventory_source [not null]
+  product_name varchar [not null, note: 'Stored lowercase — normalise on write']
+  unit_cost "decimal(14,4)" [not null]
+  selling_price "decimal(14,4)" [not null]
+  category varchar [null]
+  quantity_original int [not null]
+  quantity_remaining int [not null]
+  carton_price "decimal(14,4)" [null]
+  pieces_per_carton int [null]
+  usd_to_fc_rate_snapshot "decimal(14,4)" [null, note: 'Locked rate for CONSIGNED_IN lots held by a mini']
+  supplier_user_id uuid [null, note: 'person']
+  debtor_user_id uuid [null, note: 'person']
+  supplier_debt_id uuid [null]
+  debtor_credit_id uuid [null]
+  actor_id uuid [null, note: 'person — employee who created it; NULL means the owner']
+  group_id uuid [null, note: 'Sized products only']
+  variant_id uuid [null, note: 'Sized products only']
+  created_at timestamp [not null]
+
+  indexes {
+    (shop_id, product_name)
+    (org_id)
+  }
+
+  Note: '''
+  One lot of stock. STOCK PRIORITY: when the same product exists in both
+  SUPPLIER and PERSONAL source, always deduct SUPPLIER first — now within a shop.
+  '''
+}
+
+Table stock_movements {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  inventory_entry_id uuid [not null]
+  reason stock_movement_reason [not null]
+  qty_delta int [not null]
+  qty_before int [not null]
+  qty_after int [not null]
+  unit_cost_snapshot "decimal(14,4)" [not null]
+  notes text [null]
+  sale_transaction_id uuid [null]
+  consignment_request_id uuid [null]
+  supplier_debt_id uuid [null]
+  created_at timestamp [not null]
+
+  Note: 'Append-only audit of every stock change, including SALE_REJECTED restores.'
+}
+
+Table product_groups {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  name varchar [not null]
+  category varchar [null]
+  carton_selling_price "decimal(14,4)" [null]
+  carton_buying_price "decimal(14,4)" [null]
+  archived boolean [not null, default: false]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (shop_id, name) [unique, name: 'UQ_product_groups_shop_name']
+  }
+  Note: 'A sized (carton-with-variants) product. Unique per SHOP, so two branches can both stock it.'
+}
+
+Table product_variants {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  group_id uuid [not null]
+  label varchar [not null, note: 'The size, e.g. "42"']
+  unit_cost "decimal(14,4)" [null]
+  selling_price "decimal(14,4)" [not null]
+  pieces_per_carton int [not null]
+  sort_order int [not null]
+  archived boolean [not null, default: false]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (group_id, label) [unique, name: 'UQ_product_variants_group_label']
+  }
+}
+
+Table product_prices {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  product_name varchar [not null]
+  unit_price "decimal(14,4)" [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (shop_id, product_name) [unique, name: 'UQ_product_prices_shop_product']
+  }
+  Note: 'Price catalogue. Unique key gained shop_id — see MULTI_SHOP_PLAN.md 3.4.'
+}
+
+Table quantity_discounts {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  enabled boolean [not null, default: false]
+  half_dozen_percent "decimal(14,4)" [not null]
+  dozen_percent "decimal(14,4)" [not null]
+  carton_percent "decimal(14,4)" [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+}
+
+Ref: inventory_entries.shop_id > shops.id [note: 'COMPOSITE (shop_id, org_id) -> shops(id, org_id)']
+Ref: inventory_entries.org_id > organizations.id
+Ref: inventory_entries.supplier_user_id > users.id
+Ref: inventory_entries.debtor_user_id > users.id
+Ref: inventory_entries.actor_id > users.id
+Ref: inventory_entries.group_id > product_groups.id
+Ref: inventory_entries.variant_id > product_variants.id
+Ref: stock_movements.shop_id > shops.id
+Ref: stock_movements.inventory_entry_id > inventory_entries.id
+Ref: product_groups.shop_id > shops.id
+Ref: product_variants.shop_id > shops.id
+Ref: product_variants.group_id > product_groups.id
+Ref: product_prices.shop_id > shops.id
+Ref: quantity_discounts.shop_id > shops.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  SALES & MONEY
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table sale_transactions {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  inventory_entry_id uuid [not null]
+  product_name varchar [not null]
+  source varchar [not null]
+  supplier_user_id uuid [null, note: 'person']
+  qty_sold int [not null]
+  unit_cost "decimal(14,4)" [not null]
+  sale_price "decimal(14,4)" [not null]
+  profit "decimal(14,4)" [not null]
+  is_loss boolean [not null]
+  original_unit_price "decimal(14,4)" [null]
+  discount_reason varchar [null]
+  client_name varchar [null]
+  client_phone varchar [null]
+  receipt_id varchar [null]
+  client_sale_id varchar [null, note: 'Offline-queue idempotency key']
+  usd_to_fc_rate_snapshot "decimal(14,4)" [null]
+  variant_id uuid [null]
+  variant_label varchar [null]
+  carton_sale_id uuid [null, note: 'Groups the per-size rows of one whole-carton sale']
+  actor_id uuid [null, note: 'person']
+  rejected_at timestamp [null]
+  rejected_by_id uuid [null, note: 'person']
+  rejection_reason varchar [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (shop_id, created_at)
+    (org_id, created_at)
+  }
+
+  Note: '''
+  A rejected sale is STAMPED AND KEPT, never deleted (business rule 9).
+  Every money, stock and handover query must filter rejected_at IS NULL.
+  GET /sales?status=rejected is the only way to see them.
+  '''
+}
+
+Table payments {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  amount "decimal(14,4)" [not null]
+  direction payment_direction [not null]
+  status payment_status [not null]
+  remaining_balance "decimal(14,4)" [null]
+  note varchar [null]
+  paid_by_user_id uuid [null, note: 'person']
+  paid_to_user_id uuid [null, note: 'person']
+  supplier_debt_id uuid [null]
+  debtor_credit_id uuid [null]
+  actor_id uuid [null, note: 'person']
+  created_at timestamp [not null]
+
+  Note: 'Had no owner_id; gains both tenancy columns so a cash movement can be filtered without a join.'
+}
+
+Table expenses {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  amount "decimal(14,4)" [not null]
+  currency money_currency [not null]
+  category expense_category [not null]
+  description varchar [null]
+  usd_to_fc_rate_snapshot "decimal(14,4)" [null, note: 'System rate for FC, MARKET rate for USD outflows']
+  date timestamp [not null]
+  client_id varchar [null, note: 'Offline-queue idempotency key']
+  actor_id uuid [null, note: 'person']
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: 'Capped by BOTH availableProfitCash and availableBusinessCash — per shop.'
+}
+
+Table withdrawals {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  amount "decimal(14,4)" [not null]
+  currency money_currency [not null]
+  usd_to_fc_rate_snapshot "decimal(14,4)" [null]
+  amount_usd "decimal(14,4)" [not null]
+  period_start_at timestamp [not null]
+  period_income "decimal(14,4)" [not null]
+  period_expenses "decimal(14,4)" [not null]
+  leftover_carried "decimal(14,4)" [not null]
+  leftover_out "decimal(14,4)" [not null]
+  note varchar [null]
+  withdrawn_at timestamp [not null]
+
+  Note: 'Owner-only, never delegatable. Capped by availableBusinessCash — per shop.'
+}
+
+Table exchange_rates {
+  id uuid [pk]
+  usd_to_fc_rate "decimal(14,4)" [not null, note: 'System Selling Rate — the canonical ledger rate']
+  selling_rate "decimal(14,4)" [null, note: 'UI label: Current Market Rate. Historical column name.']
+  updated_at timestamp [not null]
+
+  Note: '''
+  DELIBERATELY GLOBAL — no org_id, no shop_id. A rate is a fact about the world,
+  not about a branch. Per-shop rates would be a separate feature with a large
+  blast radius through every snapshot column.
+  '''
+}
+
+Ref: sale_transactions.shop_id > shops.id
+Ref: sale_transactions.org_id > organizations.id
+Ref: sale_transactions.inventory_entry_id > inventory_entries.id
+Ref: sale_transactions.actor_id > users.id
+Ref: sale_transactions.rejected_by_id > users.id
+Ref: sale_transactions.variant_id > product_variants.id
+Ref: payments.shop_id > shops.id
+Ref: payments.paid_by_user_id > users.id
+Ref: payments.paid_to_user_id > users.id
+Ref: payments.actor_id > users.id
+Ref: expenses.shop_id > shops.id
+Ref: expenses.actor_id > users.id
+Ref: withdrawals.shop_id > shops.id
+Ref: stock_movements.sale_transaction_id > sale_transactions.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  NETWORK — debts, credits, external contacts
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table supplier_debts {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  supplier_user_id uuid [not null, note: 'person — the counterparty']
+  total_credit_received "decimal(14,4)" [not null]
+  total_paid "decimal(14,4)" [not null]
+  outstanding_balance "decimal(14,4)" [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (shop_id, supplier_user_id) [unique, name: 'UQ_supplier_debts_shop_supplier']
+  }
+  Note: '''
+  UPSERTED, never duplicated. The unique key gained shop_id, which means
+  DEBT IS PER BRANCH — if branch A owes a supplier 200 and branch B owes the
+  same supplier 300, those are two rows. Business rule 3, as revised.
+  '''
+}
+
+Table debtor_credits {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  debtor_user_id uuid [not null, note: 'person — the counterparty']
+  total_credit_given "decimal(14,4)" [not null]
+  total_received "decimal(14,4)" [not null]
+  outstanding_balance "decimal(14,4)" [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (shop_id, debtor_user_id) [unique, name: 'UQ_debtor_credits_shop_debtor']
+  }
+}
+
+Table external_contacts {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  name varchar [not null]
+  phone varchar [null]
+  notes varchar [null]
+  role external_contact_role [not null]
+  debtor_balance "decimal(14,4)" [not null]
+  supplier_balance "decimal(14,4)" [not null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: 'A counterparty with no account on the platform. Now per branch.'
+}
+
+Table external_transactions {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  contact_id uuid [not null]
+  type external_transaction_type [not null]
+  product_name varchar [null]
+  quantity int [null]
+  unit_price "decimal(14,4)" [null]
+  amount "decimal(14,4)" [not null]
+  unit_cost_used "decimal(14,4)" [null]
+  profit "decimal(14,4)" [null]
+  is_loss boolean [null]
+  original_unit_price "decimal(14,4)" [null]
+  discount_reason varchar [null]
+  notes varchar [null]
+  batch_id uuid [null]
+  actor_id uuid [null, note: 'person']
+  created_at timestamp [not null]
+}
+
+Ref: supplier_debts.shop_id > shops.id
+Ref: supplier_debts.supplier_user_id > users.id
+Ref: debtor_credits.shop_id > shops.id
+Ref: debtor_credits.debtor_user_id > users.id
+Ref: external_contacts.shop_id > shops.id
+Ref: external_transactions.shop_id > shops.id
+Ref: external_transactions.contact_id > external_contacts.id
+Ref: external_transactions.actor_id > users.id
+Ref: inventory_entries.supplier_debt_id > supplier_debts.id
+Ref: inventory_entries.debtor_credit_id > debtor_credits.id
+Ref: payments.supplier_debt_id > supplier_debts.id
+Ref: payments.debtor_credit_id > debtor_credits.id
+Ref: stock_movements.supplier_debt_id > supplier_debts.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  CONSIGNMENTS — the one flow that crosses the shop boundary
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table consignment_requests {
+  id uuid [pk]
+  supplier_id uuid [not null, note: 'person — sending owner']
+  debtor_id uuid [not null, note: 'person — receiving owner or mini']
+  supplier_org_id uuid [not null, note: '[NEW] business the stock LEAVES, set at creation']
+  supplier_shop_id uuid [not null, note: '[NEW] branch the stock LEAVES, set at creation']
+  debtor_org_id uuid [null, note: '[NEW] business that RECEIVES, set at CONFIRM time']
+  debtor_shop_id uuid [null, note: '[NEW] branch that RECEIVES, set at CONFIRM time']
+  status consignment_status [not null, default: 'PENDING']
+  note varchar [null]
+  usd_to_fc_rate_snapshot "decimal(14,4)" [null]
+  confirmed_at timestamp [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  indexes {
+    (supplier_org_id, created_at)
+    (debtor_org_id, created_at)
+  }
+
+  Note: '''
+  Names TWO businesses and TWO branches — the only flow spanning them. Each side
+  carries its own (org_id, shop_id) pair, so it follows the same rule as every
+  other table: one branch is org + shop, all branches is org alone.
+
+    outgoing, this branch   supplier_org_id = :org AND supplier_shop_id = :shop
+    outgoing, all branches  supplier_org_id = :org
+    incoming, this branch   debtor_org_id   = :org AND debtor_shop_id   = :shop
+    incoming, all branches  debtor_org_id   = :org
+
+  The debtor pair is nullable until confirm: stock only moves on confirmation
+  (business rule 7), and only the receiving merchant knows which of their
+  branches it arrives at. Defaults to their default shop, so single-shop flows
+  are unchanged.
+
+  Both pairs get the composite FK (shop_id, org_id) -> shops(id, org_id), which
+  is what stops a request naming one business and the other business branch.
+  '''
+}
+
+Table consignment_items {
+  id uuid [pk]
+  consignment_request_id uuid [not null]
+  product_name varchar [not null]
+  quantity int [not null]
+  agreed_unit_price "decimal(14,4)" [not null, note: 'Becomes the mini unit_cost on the CONSIGNED_IN lot']
+  unit_cost "decimal(14,4)" [not null]
+  original_unit_price "decimal(14,4)" [null]
+  discount_reason varchar [null]
+  pieces_per_carton int [null]
+  group_id uuid [null]
+  variant_id uuid [null]
+  actor_id uuid [null, note: 'person']
+
+  Note: 'No tenancy columns — always loaded through its parent request.'
+}
+
+Table consignment_team_members {
+  id uuid [pk]
+  consignment_request_id uuid [not null]
+  name varchar [not null]
+  phone varchar [null]
+  created_at timestamp [not null]
+}
+
+Ref: consignment_requests.supplier_id > users.id
+Ref: consignment_requests.debtor_id > users.id
+Ref: consignment_requests.supplier_org_id > organizations.id
+Ref: consignment_requests.supplier_shop_id > shops.id [note: 'COMPOSITE (supplier_shop_id, supplier_org_id) -> shops(id, org_id)']
+Ref: consignment_requests.debtor_org_id > organizations.id
+Ref: consignment_requests.debtor_shop_id > shops.id [note: 'COMPOSITE (debtor_shop_id, debtor_org_id) -> shops(id, org_id)']
+Ref: consignment_items.consignment_request_id > consignment_requests.id [delete: cascade]
+Ref: consignment_items.variant_id > product_variants.id
+Ref: consignment_team_members.consignment_request_id > consignment_requests.id [delete: cascade]
+Ref: stock_movements.consignment_request_id > consignment_requests.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  PEOPLE — employment, roles, payroll, mini handovers
+// ─────────────────────────────────────────────────────────────────────────────
+
+Table employments {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW] the business employing them']
+  shop_id uuid [not null, note: '[NEW] the branch they work at']
+  pending_shop_id uuid [null, note: '[NEW] branch transfer awaiting employee acceptance']
+  employer_id uuid [not null, note: 'person — equals organizations.owner_user_id; kept to avoid churn']
+  employee_id uuid [not null, note: 'person']
+  tier employment_tier [not null]
+  status employment_status [not null]
+  role_id uuid [null, note: 'NULL means NO services at all — access is given, never assumed']
+  termination_requested_by uuid [null]
+  monthly_pay "decimal(14,4)" [null]
+  payroll_active boolean [not null]
+  expense_allowance_pct "decimal(14,4)" [not null, default: 2]
+  commission_pct "decimal(14,4)" [null]
+  accepted_at timestamp [null]
+  terminated_at timestamp [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: '''
+  ONE open employment per employee, enforced at hire and at accept.
+  One organization, one shop, at a time.
+
+  Termination ends access to that organization COMPLETELY — not even their own
+  past sales. Attribution is permanent (actor_id stays); access is current.
+
+  Moving branch under the SAME employer is a transfer (pending_shop_id +
+  employee accept), not terminate-and-rehire, so pay, role and tenure survive.
+  Refused with 409 while a mini handover cycle is open.
+  '''
+}
+
+Table employee_roles {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW] replaces owner_id — org-scoped, NO shop_id']
+  name varchar [not null]
+  description varchar [null]
+  services "text[]" [not null, default: `'{}'`, note: 'Catalogue keys, stored as the expanded implies-closure. Empty array is legal and meaningful.']
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: '''
+  A permission template belonging to the BUSINESS and reusable at every branch —
+  the one scoped table that deliberately has no shop_id. Survives both a branch
+  transfer and an ownership transfer.
+
+  Deleting a role still assigned is refused (409), never cascaded to NULL:
+  NULL now means no access, so a cascade would strip employees mid-shift.
+  '''
+}
+
+Table salary_payments {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  employment_id uuid [not null]
+  employer_id uuid [not null, note: 'person']
+  employee_id uuid [not null, note: 'person']
+  amount "decimal(14,4)" [not null]
+  period_month varchar [not null, note: 'YYYY-MM']
+  kind salary_payment_kind [not null]
+  status salary_payment_status [not null]
+  note varchar [null]
+  rejection_reason varchar [null]
+  paid_at timestamp [not null]
+  confirmed_at timestamp [null]
+  rejected_at timestamp [null]
+  cancelled_at timestamp [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: 'Survives employee anonymisation, so an unpaid debt stays provable either way.'
+}
+
+Table mini_settlements {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  mini_id uuid [not null, note: 'person']
+  status mini_settlement_status [not null]
+  cash_amount "decimal(14,4)" [not null]
+  cash_amount_fc "decimal(14,4)" [null]
+  sold_lines jsonb [null, note: 'Snapshot of what was sold in the cycle']
+  rejected_lines jsonb [null, note: 'Printed with no amount — goods already counted in returns']
+  expense_allowance_pct "decimal(14,4)" [null, note: 'Sealed at approval']
+  commission_pct "decimal(14,4)" [null, note: 'Sealed at approval']
+  employee_name_snapshot varchar [null, note: '[NEW/PLANNED] so a reprint does not become "Deleted user"']
+  note varchar [null]
+  payment_id uuid [null]
+  actor_id uuid [null, note: 'person']
+  approved_at timestamp [null]
+  created_at timestamp [not null]
+  updated_at timestamp [not null]
+
+  Note: 'A handover: the mini returns cash and unsold stock, and the cycle is sealed.'
+}
+
+Table mini_settlement_items {
+  id uuid [pk]
+  mini_settlement_id uuid [not null]
+  product_name varchar [not null]
+  quantity int [not null]
+  agreed_unit_price "decimal(14,4)" [not null]
+  unit_cost "decimal(14,4)" [null]
+  variant_id uuid [null]
+  variant_label varchar [null]
+
+  Note: 'No tenancy columns — always loaded through its parent settlement.'
+}
+
+Table mini_expenses {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  mini_id uuid [not null, note: 'person']
+  amount "decimal(14,4)" [not null, note: 'FC']
+  category varchar [not null]
+  description varchar [null]
+  client_id varchar [null, note: 'Offline-queue idempotency key']
+  settlement_id uuid [null, note: 'Set when the cycle is sealed']
+  booked_expense_id uuid [null]
+  created_at timestamp [not null]
+
+  Note: 'Capped at expense_allowance_pct of what the mini SOLD in the open cycle.'
+}
+
+Table mini_team_members {
+  id uuid [pk]
+  org_id uuid [not null, note: '[NEW]']
+  shop_id uuid [not null, note: '[NEW]']
+  mini_id uuid [not null, note: 'person']
+  name varchar [not null]
+  phone varchar [null]
+  settlement_id uuid [null]
+  created_at timestamp [not null]
+}
+
+Ref: employments.org_id > organizations.id
+Ref: employments.shop_id > shops.id
+Ref: employments.pending_shop_id > shops.id
+Ref: employments.employer_id > users.id [delete: cascade]
+Ref: employments.employee_id > users.id [delete: cascade]
+Ref: employments.role_id > employee_roles.id [delete: restrict]
+Ref: employee_roles.org_id > organizations.id [delete: cascade]
+Ref: salary_payments.shop_id > shops.id
+Ref: salary_payments.employment_id > employments.id
+Ref: salary_payments.employer_id > users.id
+Ref: salary_payments.employee_id > users.id
+Ref: mini_settlements.shop_id > shops.id
+Ref: mini_settlements.mini_id > users.id
+Ref: mini_settlements.payment_id > payments.id
+Ref: mini_settlements.actor_id > users.id
+Ref: mini_settlement_items.mini_settlement_id > mini_settlements.id [delete: cascade]
+Ref: mini_settlement_items.variant_id > product_variants.id
+Ref: mini_expenses.shop_id > shops.id
+Ref: mini_expenses.mini_id > users.id
+Ref: mini_expenses.settlement_id > mini_settlements.id
+Ref: mini_expenses.booked_expense_id > expenses.id
+Ref: mini_team_members.shop_id > shops.id
+Ref: mini_team_members.mini_id > users.id
+Ref: mini_team_members.settlement_id > mini_settlements.id
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  GROUPS — for dbdiagram layout
+// ─────────────────────────────────────────────────────────────────────────────
+
+TableGroup identity_and_tenancy {
+  users
+  organizations
+  organization_ownership_history
+  shops
+}
+
+TableGroup stock {
+  inventory_entries
+  stock_movements
+  product_groups
+  product_variants
+  product_prices
+  quantity_discounts
+}
+
+TableGroup sales_and_money {
+  sale_transactions
+  payments
+  expenses
+  withdrawals
+  exchange_rates
+}
+
+TableGroup network {
+  supplier_debts
+  debtor_credits
+  external_contacts
+  external_transactions
+}
+
+TableGroup consignments {
+  consignment_requests
+  consignment_items
+  consignment_team_members
+}
+
+TableGroup people {
+  employments
+  employee_roles
+  salary_payments
+  mini_settlements
+  mini_settlement_items
+  mini_expenses
+  mini_team_members
+}

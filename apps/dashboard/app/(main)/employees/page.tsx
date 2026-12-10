@@ -290,6 +290,7 @@ function EmploymentRow({
     const ok = await confirm({
       title: t.employees.removeConfirmTitle(who),
       description: t.employees.removeConfirmDescription,
+      highlights: [{ label: t.confirm.fieldPerson, value: who, emphasis: true }],
       confirmLabel: t.employees.remove,
       variant: 'danger',
     });
@@ -842,6 +843,11 @@ function TierLine({
     const ok = await confirm({
       title: t.employees.tierChangeConfirmTitle(who, tierLabel(t, otherTier)),
       description: t.employees.tierChangeConfirmBody,
+      highlights: [
+        { label: t.confirm.fieldPerson, value: who },
+        { label: t.confirm.fieldNewType, value: tierLabel(t, otherTier), emphasis: true },
+      ],
+      variant: 'warning',
       confirmLabel: t.employees.tierChangeConfirmCta,
     });
     if (ok) propose.mutate(otherTier);

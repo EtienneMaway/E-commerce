@@ -41,11 +41,12 @@ export function MiniHomeStats() {
   ];
 
   // All FC-native from the server (each row at its consignment's locked rate),
-  // so a rate change never moves these. Cash to hand over = owed for sold goods
-  // minus the period's pending expenses, floored at 0 — all in FC.
+  // so a rate change never moves these. Cash to hand over = the full agreed
+  // value of what sold: expenses come out of the mini's profit, not the cash.
+  // (An older server still nets them off.)
   const cashForSoldFc = parseFloat(stats?.cashForSoldFc ?? '0') || 0;
   const expensesFc = parseFloat(stats?.expensesFc ?? '0') || 0;
-  const netFc = Math.max(0, cashForSoldFc - expensesFc);
+  const netFc = stats?.expensesDeducted === false ? cashForSoldFc : Math.max(0, cashForSoldFc - expensesFc);
 
   // Notice text: for the default cycle window, remind them where it starts.
   const notice =

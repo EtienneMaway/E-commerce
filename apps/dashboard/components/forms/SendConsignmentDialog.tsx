@@ -567,7 +567,8 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
       qc.invalidateQueries({ queryKey: QK.consignmentsIncoming });
       qc.invalidateQueries({ queryKey: ['mini-settlements'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: QK.inventoryProducts });
+      // Giving takes the goods off the shelf now (escrow), so every stock view is stale.
+      qc.invalidateQueries({ queryKey: ['inventory'] });
 
       setDebtor(fixedDebtor ?? null);
       setNote('');
