@@ -10,6 +10,7 @@ import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
 import type { GroupStockTarget } from './AddGroupStockDialog';
 import { Button } from '../ui/Button';
+import { MarginNote } from '../ui/MarginNote';
 
 // Same category list simple products use (AddPersonalProductDialog).
 const CATEGORIES = [
@@ -118,9 +119,8 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
   const hasCost = cartonCost.trim() !== '' && costNum > 0;
   const saving = hasCarton ? combined - cartonNum : 0;
   // The carton must sell for more than it costs.
-  const sellBelowBuy = hasCarton && hasCost && cartonNum <= costNum;
 
-  const canSubmit = name.trim().length >= 2 && validSizes.length > 0 && !sellBelowBuy;
+  const canSubmit = name.trim().length >= 2 && validSizes.length > 0;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -297,11 +297,7 @@ export function CreateSizedProductDialog({ open, onClose, onRestock }: Props) {
           <p className="text-xs" style={{ color: 'var(--muted)' }}>
             {t.sizedProducts.cartonPriceHint}
           </p>
-          {sellBelowBuy && (
-            <p className="text-xs" style={{ color: 'var(--danger)' }}>
-              {t.sizedProducts.sellAboveBuyError}
-            </p>
-          )}
+          {hasCarton && hasCost && <MarginNote sell={cartonNum} cost={costNum} />}
 
           {/* How many cartons in stock now */}
           <div>

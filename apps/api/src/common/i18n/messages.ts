@@ -29,6 +29,22 @@ export const FR_TRANSLATIONS: Translation[] = [
   },
   {
     pattern:
+      /^Expenses are capped at (\S+)% of your profit\. You have made (.+) FC profit this round, giving you (.+) FC to spend — (.+) FC already claimed, so (.+) FC left\.$/,
+    fr: (m) =>
+      `Vos dépenses sont limitées à ${m[1]} % de votre bénéfice. Vous avez fait ${m[2]} FC de bénéfice sur ce tour, ` +
+      `soit ${m[3]} FC à dépenser — ${m[4]} FC déjà déclarés, il reste donc ${m[5]} FC.`,
+  },
+  // ─── Selling below cost (owner only) ─────────────────────────────────────
+  {
+    pattern: /^Only the owner can sell below the buying or agreed price \((.+)\)\.$/,
+    fr: (m) => `Seul le propriétaire peut vendre en dessous du prix d'achat ou convenu (${m[1]}).`,
+  },
+  {
+    pattern: /^Only the owner can price below the buying or agreed price \((.+)\)\.$/,
+    fr: (m) => `Seul le propriétaire peut fixer un prix en dessous du prix d'achat ou convenu (${m[1]}).`,
+  },
+  {
+    pattern:
       /^Expenses are capped at (\S+)% of what you have sold\. You have sold (.+) FC this round, giving you (.+) FC to spend — (.+) FC already claimed, so (.+) FC left\.$/,
     fr: (m) =>
       `Vos dépenses sont limitées à ${m[1]} % de ce que vous avez vendu. Vous avez vendu ${m[2]} FC sur ce tour, ` +

@@ -8,6 +8,7 @@ import { useToast } from '../ui/Toast';
 import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
 import { Button } from '../ui/Button';
+import { MarginNote } from '../ui/MarginNote';
 
 export interface GroupPriceTarget {
   id: string;
@@ -60,7 +61,6 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
   const costNum = parseFloat(cartonCost);
   const hasCarton = cartonPrice.trim() !== '' && cartonNum > 0;
   const hasCost = cartonCost.trim() !== '' && costNum > 0;
-  const sellBelowBuy = hasCarton && hasCost && cartonNum <= costNum;
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -155,11 +155,7 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
               />
             </div>
           </div>
-          {sellBelowBuy && (
-            <p className="text-xs" style={{ color: 'var(--danger)' }}>
-              {t.sizedProducts.sellAboveBuyError}
-            </p>
-          )}
+          {hasCarton && hasCost && <MarginNote sell={cartonNum} cost={costNum} />}
 
           <div>
             <span className="text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--muted)' }}>
@@ -176,7 +172,8 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
                 </span>
               </div>
               {group.variants.map((v) => (
-                <div key={v.variantId} className="flex items-center gap-3">
+                <div key={v.variantId}>
+                <div className="flex items-center gap-3">
                   <span className="flex-1 text-sm font-medium capitalize" style={{ color: 'var(--foreground)' }}>
                     {v.label}
                   </span>
@@ -199,7 +196,13 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
                     placeholder="0.00"
                   />
                 </div>
+                <MarginNote
+                  sell={parseFloat(priceByVariant[v.variantId] ?? '')}
+                  cost={parseFloat(costByVariant[v.variantId] ?? '')}
+                />
+                </div>
               ))}
+              <MarginNote sell={0} cost={0} remembered />
             </div>
           </div>
 
@@ -217,13 +220,9 @@ export function EditGroupPricesDialog({ group, onClose }: Props) {
           <Button variant="primary"
             onClick={() => {
               setError(null);
-              if (sellBelowBuy) {
-                setError(t.sizedProducts.sellAboveBuyError);
-                return;
-              }
               mutation.mutate();
             }}
-            disabled={mutation.isPending || sellBelowBuy}
+            disabled={mutation.isPending}
             className="flex-1"
           >
             {mutation.isPending ? t.sizedProducts.savingPrices : t.sizedProducts.savePrices}

@@ -45,6 +45,7 @@ import {
   BranchTransferLotDraw,
   BranchBalance,
   BranchGivenPrice,
+  RememberedSellingPrice,
   BranchPayment,
   ConsignmentLotDraw,
 } from './entities';
@@ -128,6 +129,7 @@ import { CustodyAccessModule } from './common/services/custody-access.module';
           BranchTransferLotDraw,
           BranchBalance,
           BranchGivenPrice,
+          RememberedSellingPrice,
           BranchPayment,
           ConsignmentLotDraw,
         ],

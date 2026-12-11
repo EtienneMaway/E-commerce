@@ -62,13 +62,15 @@ export function formatCartonInfoLine(item: ReceiptItem): string {
 }
 
 /**
- * One product as a framed block — the same on the 80mm HTML and on ESC/POS:
- *   1. Jus ice 180ml            11 995 FC
- *      4 ctn + 2 pcs (114 pcs)
- *      Carton (28 pcs): 9 408 FC
- *      Piece: 336 FC
- * The number marks where a record starts; a dashed rule follows it. Cartons
- * come from the item when the sale recorded them, else from qty ÷ carton size.
+ * One product as a framed block — the same on the 80mm HTML and on ESC/POS. A
+ * customer receipt only says what was bought and at what price (identical to
+ * the mobile `itemBlock`):
+ *   1. Jus ice 180ml            38 304 FC
+ *      4 ctn × 9 408 FC
+ *      2 pcs × 336 FC
+ * The carton figure is what was charged per carton (piece price × carton size),
+ * so the lines add up to the total. Cartons come from the item when the sale
+ * recorded them, else from qty ÷ carton size.
  */
 export interface ItemBlock {
   readonly title: string;
@@ -77,16 +79,24 @@ export interface ItemBlock {
 }
 
 export function itemBlock(item: ReceiptItem, index: number): ItemBlock {
+  return { title: `${index + 1}. ${item.productName}`, total: formatFc(item.totalFc), details: saleLines(item) };
+}
+
+/** "N ctn × price" and/or "N pcs × price" for one sale line. */
+export function saleLines(item: {
+  qty: number;
+  unitPriceFc: number;
+  piecesPerCarton?: number | null;
+  cartons?: number;
+  extraPieces?: number;
+}): string[] {
   const ppc = item.piecesPerCarton && item.piecesPerCarton > 0 ? item.piecesPerCarton : 0;
   const cartons = ppc ? (item.cartons ?? Math.floor(item.qty / ppc)) : 0;
-  const loose = ppc ? (item.cartons !== undefined ? item.extraPieces ?? 0 : item.qty % ppc) : item.qty;
-  const qtyLine = cartons > 0
-    ? `${cartons} ctn${loose ? ` + ${loose} pcs` : ''} (${item.qty} pcs)`
-    : `${item.qty} pcs`;
-  const details = [qtyLine];
-  if (ppc) details.push(`Carton (${ppc} pcs): ${formatFc(item.cartonPriceFc ?? item.unitPriceFc * ppc)}`);
-  details.push(`Pièce: ${formatFc(item.unitPriceFc)}`);
-  return { title: `${index + 1}. ${item.productName}`, total: formatFc(item.totalFc), details };
+  const pieces = ppc ? (item.cartons !== undefined ? item.extraPieces ?? 0 : item.qty % ppc) : item.qty;
+  const lines: string[] = [];
+  if (cartons > 0) lines.push(`${cartons} ctn × ${formatFc(item.unitPriceFc * ppc)}`);
+  if (pieces > 0 || lines.length === 0) lines.push(`${pieces} pcs × ${formatFc(item.unitPriceFc)}`);
+  return lines;
 }
 
 function formatFc(value: number): string {

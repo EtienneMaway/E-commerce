@@ -56,9 +56,10 @@ async function warm(qc: QueryClient, plan: Plan): Promise<void> {
     const filters = { period: SALES_DEFAULT_PERIOD };
     steps.push(() =>
       qc.prefetchInfiniteQuery({
-        queryKey: QK.salesHistoryPages(filters),
+        // The sales tab lists receipts (one row per receipt).
+        queryKey: QK.salesReceiptPages(filters),
         queryFn: async ({ pageParam }) =>
-          fromDataTotal(await salesApi.list({ ...filters, page: pageParam, limit: MOBILE_PAGE_SIZE })),
+          fromDataTotal(await salesApi.receipts({ ...filters, page: pageParam, limit: MOBILE_PAGE_SIZE })),
         initialPageParam: 1,
         getNextPageParam: nextPageParam,
         staleTime: 30_000,

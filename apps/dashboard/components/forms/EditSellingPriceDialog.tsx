@@ -9,6 +9,9 @@ import { getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
 import { Button } from '../ui/Button';
+import { MarginNote } from '../ui/MarginNote';
+import { marginState } from '../../lib/price-margin';
+import { useAuthStore } from '../../store/auth.store';
 
 interface Target {
   id: string;
@@ -28,6 +31,7 @@ export function EditSellingPriceDialog({ entry, onClose }: Props) {
   const formatCurrency = useFormatCurrency();
   const qc = useQueryClient();
   const toast = useToast();
+  const isOwner = !useAuthStore((s) => s.user?.activeEmployment);
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
   const [error, setError] = useState('');
@@ -71,8 +75,11 @@ export function EditSellingPriceDialog({ entry, onClose }: Props) {
   const productLabel = entry.productName.charAt(0).toUpperCase() + entry.productName.slice(1);
   const parsedPrice = parseFloat(price);
   const parsedCost = parseFloat(cost);
-  const belowCost = parsedPrice > 0 && parsedCost > 0 && parsedPrice <= parsedCost;
+  // Only the owner may price below cost; the API refuses anyone else.
+  const blockedBelowCost =
+    !isOwner && parsedPrice > 0 && parsedCost > 0 && marginState(parsedPrice, parsedCost) === 'loss';
   const canSubmit =
+    !blockedBelowCost &&
     parsedPrice > 0 &&
     (!isOwnStock || parsedCost > 0) &&
     !mutation.isPending;
@@ -137,11 +144,7 @@ export function EditSellingPriceDialog({ entry, onClose }: Props) {
               placeholder="0.00"
               className="input"
             />
-            {belowCost && (
-              <p className="text-xs mt-1" style={{ color: 'var(--warning, #f59e0b)' }}>
-                ⚠️ {t.inventory.editBelowCostWarning(formatCurrency(parsedCost.toFixed(4)))}
-              </p>
-            )}
+            <MarginNote sell={parsedPrice} cost={parsedCost} remembered />
           </div>
 
           {error && (

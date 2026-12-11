@@ -673,6 +673,23 @@ export const salesApi = {
    */
   reject: (saleId: string, body?: { reason?: string }) =>
     api.post(`/sales/${saleId}/reject`, body ?? {}).then((r) => r.data),
+  /** Sales history, one row per receipt (same filters as `list`). */
+  receipts: (params?: {
+    period?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    actorId?: string;
+    page?: number;
+    limit?: number;
+    q?: string;
+    status?: 'active' | 'rejected' | 'all';
+  }) => api.get('/sales/receipts', { params }).then((r) => r.data),
+  /** Every line of one receipt, live and voided. */
+  receipt: (receiptId: string) =>
+    api.get(`/sales/receipts/${encodeURIComponent(receiptId)}`).then((r) => r.data),
+  /** Reject a whole receipt, all or nothing. */
+  rejectReceipt: (receiptId: string, body?: { reason?: string }) =>
+    api.post(`/sales/receipts/${encodeURIComponent(receiptId)}/reject`, body ?? {}).then((r) => r.data),
   topProducts: (params?: { rankBy?: 'qty' | 'revenue' | 'profit'; period?: string }) =>
     api.get('/sales/top-products', { params }).then((r) => r.data),
   // Aggregate direct-sales profit for a period (today/week/month/all) or a
@@ -1188,6 +1205,7 @@ export const salaryPaymentsApi = {
 
 export const ACTIVITY_LOG_TYPES = [
   'SALE',
+  'SALE_REJECTED',
   'CONSIGNMENT',
   'EXTERNAL_PRODUCT_OUT',
   'EXTERNAL_PAYMENT_IN',

@@ -24,6 +24,14 @@ import {
   SupplierDebt,
   User,
 } from '../entities';
+import {
+  cartonCostOf,
+  cartonKey,
+  pieceKey,
+  rememberBranchPrice,
+  rememberGivenGoodsPrice,
+  repriceUnsoldLots,
+} from './remembered-prices';
 import { StockMovementsService } from '../stock-movements/stock-movements.service';
 import { BranchTransfersService } from '../branch-transfers/branch-transfers.service';
 import { ShopContextService } from '../shops/shop-context.service';
@@ -1176,10 +1184,28 @@ export class InventoryService {
           .toFixed(4);
       }
     }
-    if (dto.sellingPrice !== undefined) {
-      entry.sellingPrice = new Decimal(dto.sellingPrice).toFixed(4);
+    if (dto.sellingPrice === undefined) return this.entryRepo.save(entry);
+    // Only the owner may price below what the goods cost (buying or agreed).
+    if (ctx.tier !== 'OWNER' && new Decimal(dto.sellingPrice).lt(entry.unitCost)) {
+      throw new BadRequestException(
+        `Only the owner can price below the buying or agreed price (${new Decimal(entry.unitCost).toFixed(4)}).`,
+      );
     }
-    return this.entryRepo.save(entry);
+
+    // A selling-price edit moves every unsold lot of the product on these books
+    // and is remembered, so the next stock of it starts at this price.
+    const sellingPrice = new Decimal(dto.sellingPrice).toFixed(4);
+    entry.sellingPrice = sellingPrice;
+    return this.dataSource.transaction(async (manager) => {
+      const saved = await manager.save(InventoryEntry, entry);
+      await repriceUnsoldLots(manager, saved, sellingPrice);
+      if (saved.source === InventorySource.CONSIGNED_IN) {
+        await rememberGivenGoodsPrice(manager, saved.ownerId, saved.productName, pieceKey(saved.variantId), sellingPrice);
+      } else {
+        await rememberBranchPrice(manager, saved, sellingPrice);
+      }
+      return saved;
+    });
   }
 
   /**
@@ -1207,14 +1233,21 @@ export class InventoryService {
         'Mini employees can only re-price their consigned-in stock',
       );
     }
+    // Exactly the agreed price is allowed (the app warns amber); below it is the
+    // owner's call alone.
     if (new Decimal(dto.sellingPrice).lt(entry.unitCost)) {
       throw new BadRequestException(
-        `Selling price cannot be below the agreed price you owe (${entry.unitCost})`,
+        `Only the owner can price below the buying or agreed price (${new Decimal(entry.unitCost).toFixed(4)}).`,
       );
     }
-
-    entry.sellingPrice = new Decimal(dto.sellingPrice).toFixed(4);
-    return this.entryRepo.save(entry);
+    const sellingPrice = new Decimal(dto.sellingPrice).toFixed(4);
+    entry.sellingPrice = sellingPrice;
+    return this.dataSource.transaction(async (manager) => {
+      const saved = await manager.save(InventoryEntry, entry);
+      await repriceUnsoldLots(manager, saved, sellingPrice);
+      await rememberGivenGoodsPrice(manager, miniId, saved.productName, pieceKey(saved.variantId), sellingPrice);
+      return saved;
+    });
   }
 
   /**
@@ -1232,6 +1265,18 @@ export class InventoryService {
     if (price.lte(0)) {
       throw new BadRequestException('Carton price must be greater than zero');
     }
+    // Floor: what one carton costs them — each size's agreed price × its pieces
+    // per carton, over the sizes they still hold. Exactly that is allowed.
+    const held = await this.entryRepo.find({
+      // tenancy-exempt: a mini's CONSIGNED_IN lots sit on their OWN books.
+      where: { ownerId: miniId, groupId, source: InventorySource.CONSIGNED_IN },
+    });
+    const cartonFloor = cartonCostOf(held.filter((l) => l.quantityRemaining > 0));
+    if (cartonFloor.gt(0) && price.lt(cartonFloor)) {
+      throw new BadRequestException(
+        `Only the owner can price below the buying or agreed price (${cartonFloor.toFixed(4)}).`,
+      );
+    }
     const result = await this.entryRepo
       .createQueryBuilder()
       .update(InventoryEntry)
@@ -1244,6 +1289,14 @@ export class InventoryService {
       .execute();
     if (!result.affected) {
       throw new NotFoundException('No consigned stock for this product');
+    }
+    // Remembered: the next give of this product starts at this carton price.
+    const lot = await this.entryRepo.findOne({
+      // tenancy-exempt: a mini's CONSIGNED_IN lots sit on their OWN books.
+      where: { ownerId: miniId, groupId, source: InventorySource.CONSIGNED_IN },
+    });
+    if (lot) {
+      await rememberGivenGoodsPrice(this.dataSource.manager, miniId, lot.productName, cartonKey(groupId), price.toFixed(4));
     }
     return { updated: result.affected };
   }

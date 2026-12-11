@@ -7,7 +7,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, ILike, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, ILike, In, IsNull, Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import Decimal from 'decimal.js';
 import {
@@ -19,6 +19,7 @@ import {
   ProductVariant,
   SaleTransaction,
   StockMovementReason,
+  User,
 } from '../entities';
 import { StockMovementsService } from '../stock-movements/stock-movements.service';
 import { CustodyService } from '../custody/custody.service';
@@ -38,6 +39,8 @@ import {
   TopProductsFilterDto,
   TopProductsRankBy,
 } from './dto/sales-filter.dto';
+import { generateReceiptNumber } from '../common/receipt-number';
+import { RawReceipt, ReceiptsFilterDto, ReceiptsPage, ReceiptSummary } from './dto/receipts.dto';
 import { PriceGuardWarningDto } from './dto/price-guard-warning.dto';
 import { ActorContext } from '../common/types/actor-context';
 import { applyActorCondToQb, resolveActorFilter } from '../common/actor-filter';
@@ -119,6 +122,9 @@ export class SalesService {
     const ownerId = ctx.effectiveOwnerId;
     const actorId = ctx.actorId !== ownerId ? ctx.actorId : null;
     const clientSaleId = dto.clientSaleId?.trim() || null;
+    // Every sale sits on a receipt: an app that sent no number (older builds)
+    // gets one here, shared by all rows this call writes.
+    if (!dto.receiptId?.trim()) dto = { ...dto, receiptId: generateReceiptNumber() };
 
     if (!externalManager) {
       // Idempotency: the offline sync queue stamps each sale with a stable
@@ -326,6 +332,12 @@ export class SalesService {
     // it warns. Owner/full-employee cost is a real inventory cost basis, so
     // that rule stays "at or below" as documented.
     const unitCost = new Decimal(allEntries[0].unitCost);
+    // Below cost is the owner's call alone — no override for anyone else.
+    if (ctx.tier !== 'OWNER' && effectiveSalePrice.lt(unitCost)) {
+      throw new BadRequestException(
+        `Only the owner can sell below the buying or agreed price (${unitCost.toFixed(4)}).`,
+      );
+    }
     const isAtOrBelowCost =
       ctx.tier === 'MINI_EMPLOYEE'
         ? effectiveSalePrice.lt(unitCost)
@@ -392,7 +404,7 @@ export class SalesService {
         discountReason: resolvedReason,
         clientName: dto.clientName?.trim() || null,
         clientPhone: dto.clientPhone?.trim() || null,
-        receiptId: dto.receiptId?.trim() || null,
+        receiptId: dto.receiptId!.trim(),
         clientSaleId,
         variantId: variant?.id ?? null,
         variantLabel: variant?.label ?? null,
@@ -522,6 +534,11 @@ export class SalesService {
     // "cost" here is the sum of each size's agreedUnitPrice, i.e. exactly
     // what they were assigned, so break-even at that price is expected.
     const revenue = cartonUnitPrice.mul(cartonQty);
+    if (ctx.tier !== 'OWNER' && revenue.lt(totalCost)) {
+      throw new BadRequestException(
+        `Only the owner can sell below the buying or agreed price (${totalCost.div(cartonQty).toFixed(4)}).`,
+      );
+    }
     const isCartonAtOrBelowCost =
       ctx.tier === 'MINI_EMPLOYEE' ? revenue.lt(totalCost) : revenue.lte(totalCost);
     if (isCartonAtOrBelowCost && !dto.confirmedOverride) {
@@ -571,7 +588,7 @@ export class SalesService {
         discountReason: resolvedReason,
         clientName: dto.clientName?.trim() || null,
         clientPhone: dto.clientPhone?.trim() || null,
-        receiptId: dto.receiptId?.trim() || null,
+        receiptId: dto.receiptId!.trim(),
         clientSaleId,
         variantId: p.variant.id,
         variantLabel: p.variant.label,
@@ -734,33 +751,229 @@ export class SalesService {
       });
       if (!fresh) throw new NotFoundException('Sale not found');
       if (fresh.rejectedAt) return fresh;
+      return this.voidRow(manager, ownerId, fresh, rejectedById, reason, new Date());
+    });
+  }
 
-      const entry = await manager.findOne(InventoryEntry, {
-        where: { id: fresh.inventoryEntryId },
+  /**
+   * Void one locked, live sale row: its pieces go back onto the exact lot they
+   * left (logged as SALE_REJECTED) and the row is stamped when / who / why.
+   * Shared by single-sale and whole-receipt rejection.
+   */
+  private async voidRow(
+    manager: EntityManager,
+    ownerId: string,
+    fresh: SaleTransaction,
+    rejectedById: string,
+    reason: string | null,
+    at: Date,
+  ): Promise<SaleTransaction> {
+    const entry = await manager.findOne(InventoryEntry, {
+      where: { id: fresh.inventoryEntryId },
+    });
+    // The lot is normally still there (entries are never deleted, only
+    // depleted). If it somehow is not, the sale is still voided — losing the
+    // record would be worse than not being able to put the pieces back.
+    if (entry) {
+      const qtyBefore = entry.quantityRemaining;
+      entry.quantityRemaining += fresh.qtySold;
+      await manager.save(InventoryEntry, entry);
+
+      await this.stockMovements.record(manager, {
+        ownerId,
+        entry,
+        reason: StockMovementReason.SALE_REJECTED,
+        qty: fresh.qtySold,
+        qtyBefore,
+        notes: reason,
+        saleTransactionId: fresh.id,
       });
-      // The lot is normally still there (entries are never deleted, only
-      // depleted). If it somehow is not, the sale is still voided — losing the
-      // record would be worse than not being able to put the pieces back.
-      if (entry) {
-        const qtyBefore = entry.quantityRemaining;
-        entry.quantityRemaining += fresh.qtySold;
-        await manager.save(InventoryEntry, entry);
+    }
 
-        await this.stockMovements.record(manager, {
-          ownerId,
-          entry,
-          reason: StockMovementReason.SALE_REJECTED,
-          qty: fresh.qtySold,
-          qtyBefore,
-          notes: reason,
-          saleTransactionId: fresh.id,
+    fresh.rejectedAt = at;
+    fresh.rejectedById = rejectedById;
+    fresh.rejectionReason = reason;
+    return manager.save(SaleTransaction, fresh);
+  }
+
+  // ─── Receipts (the sales list groups rows by receipt) ──────────────────────
+
+  /**
+   * One page of receipts: every sale row of a checkout shares `receipt_id`.
+   * The status / seller / date filters pick rows as the per-sale list does;
+   * the search (`q`, or the older `clientQuery` / `productName`) picks whole
+   * receipts — any receipt with a matching product, client name or phone, or
+   * receipt number. Totals cover the whole filter (page 1 only).
+   */
+  async findReceipts(ctx: ActorContext, filter: ReceiptsFilterDto): Promise<ReceiptsPage> {
+    const page = filter.page ?? 1;
+    const limit = filter.limit ?? 10;
+
+    const base = this.saleRepo.createQueryBuilder('sale').where(...holderCond('sale', ctx));
+    const status = filter.status ?? SalesStatusFilter.ACTIVE;
+    if (status === SalesStatusFilter.ACTIVE) base.andWhere('sale.rejected_at IS NULL');
+    else if (status === SalesStatusFilter.REJECTED) base.andWhere('sale.rejected_at IS NOT NULL');
+    applyActorCondToQb(base, 'sale.actor_id', resolveActorFilter(filter.actorId, ctx));
+
+    const periodDateFrom = this.resolveHistoryPeriod(filter.period);
+    if (periodDateFrom) {
+      base.andWhere('sale.date >= :from', { from: periodDateFrom });
+    } else {
+      if (filter.dateFrom) base.andWhere('sale.date >= :from', { from: new Date(filter.dateFrom) });
+      if (filter.dateTo) base.andWhere('sale.date <= :to', { to: new Date(filter.dateTo + 'T23:59:59') });
+    }
+
+    // Search selects whole receipts: a sibling row of the same receipt (same
+    // books) matching the product, client or receipt number.
+    const searches = [filter.q, filter.clientQuery, filter.productName]
+      .map((v) => v?.trim())
+      .filter((v): v is string => !!v);
+    searches.forEach((term, i) => {
+      base.andWhere(
+        `EXISTS (SELECT 1 FROM sale_transactions m
+          WHERE m.receipt_id = sale.receipt_id AND m.org_id = sale.org_id
+            AND m.shop_id = sale.shop_id AND m.owner_id = sale.owner_id
+            AND (m.product_name ILIKE :q${i} OR m.client_name ILIKE :q${i}
+                 OR m.client_phone ILIKE :q${i} OR m.receipt_id ILIKE :q${i}))`,
+        { [`q${i}`]: `%${term}%` },
+      );
+    });
+
+    const grouped = base
+      .clone()
+      .select('sale.receipt_id', 'receiptId')
+      .addSelect('sale.shop_id', 'shopId')
+      .addSelect(
+        `STRING_AGG(DISTINCT sale.product_name || COALESCE(' · ' || sale.variant_label, ''), ', ')`,
+        'products',
+      )
+      .addSelect('MIN(sale.date)', 'date')
+      .addSelect('MAX(sale.client_name)', 'clientName')
+      .addSelect('MAX(sale.client_phone)', 'clientPhone')
+      .addSelect('MAX(CAST(sale.actor_id AS TEXT))', 'actorId')
+      .addSelect('COUNT(*)', 'lines')
+      .addSelect('SUM(sale.qty_sold)', 'pieces')
+      .addSelect('COALESCE(SUM(CAST(sale.sale_price AS DECIMAL) * sale.qty_sold), 0)', 'total')
+      .addSelect('COALESCE(SUM(CAST(sale.profit AS DECIMAL)), 0)', 'profit')
+      .addSelect('MAX(sale.rejected_at)', 'rejectedAt')
+      .addSelect('MAX(sale.rejection_reason)', 'rejectionReason')
+      .addSelect('MAX(CAST(sale.rejected_by_id AS TEXT))', 'rejectedById')
+      // Lines of the same receipt voided as mistakes (shown on a live receipt).
+      .addSelect(
+        `(SELECT COUNT(*) FROM sale_transactions v
+           WHERE v.receipt_id = sale.receipt_id AND v.org_id = sale.org_id
+             AND v.shop_id = sale.shop_id AND v.owner_id = sale.owner_id
+             AND v.rejected_at IS NOT NULL)`,
+        'voidedLines',
+      )
+      .groupBy('sale.receipt_id')
+      .addGroupBy('sale.org_id')
+      .addGroupBy('sale.shop_id')
+      .addGroupBy('sale.owner_id')
+      .orderBy('MIN(sale.date)', 'DESC')
+      .offset((page - 1) * limit)
+      .limit(limit);
+
+    const counted = base
+      .clone()
+      .select('COUNT(DISTINCT (sale.receipt_id, sale.org_id, sale.shop_id, sale.owner_id))', 'n');
+    const sums =
+      page === 1
+        ? base
+            .clone()
+            .select('COALESCE(SUM(CAST(sale.sale_price AS DECIMAL) * sale.qty_sold), 0)', 'revenue')
+            .addSelect('COALESCE(SUM(CAST(sale.profit AS DECIMAL)), 0)', 'profit')
+            .getRawOne<{ revenue: string; profit: string }>()
+        : Promise.resolve(undefined);
+
+    const [rows, countRow, totals] = await Promise.all([
+      grouped.getRawMany<RawReceipt>(),
+      counted.getRawOne<{ n: string }>(),
+      sums,
+    ]);
+
+    const people = await this.peopleById(
+      rows.flatMap((r) => [r.actorId, r.rejectedById]).filter((v): v is string => !!v),
+    );
+    const data: ReceiptSummary[] = rows.map((r) => ({
+      receiptId: r.receiptId,
+      shopId: r.shopId,
+      products: r.products ?? '',
+      date: new Date(r.date).toISOString(),
+      clientName: r.clientName,
+      clientPhone: r.clientPhone,
+      actor: r.actorId ? people.get(r.actorId) ?? null : null,
+      lines: Number(r.lines),
+      pieces: Number(r.pieces),
+      total: new Decimal(r.total).toFixed(4),
+      profit: new Decimal(r.profit).toFixed(4),
+      voidedLines: Number(r.voidedLines),
+      rejectedAt: r.rejectedAt ? new Date(r.rejectedAt).toISOString() : null,
+      rejectionReason: r.rejectionReason,
+      rejectedBy: r.rejectedById ? people.get(r.rejectedById) ?? null : null,
+    }));
+
+    return {
+      data,
+      total: Number(countRow?.n ?? 0),
+      ...(totals
+        ? { totals: { revenue: new Decimal(totals.revenue).toFixed(4), profit: new Decimal(totals.profit).toFixed(4) } }
+        : {}),
+    };
+  }
+
+  private async peopleById(ids: string[]): Promise<Map<string, { id: string; username: string }>> {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return new Map();
+    const users = await this.saleRepo.manager.find(User, {
+      where: { id: In(unique) },
+      select: { id: true, username: true },
+    });
+    return new Map(users.map((u) => [u.id, { id: u.id, username: u.username }]));
+  }
+
+  /** Every line of one receipt on my books — live and voided — for the receipt popup. */
+  async findReceipt(ctx: ActorContext, receiptId: string): Promise<SaleTransaction[]> {
+    const rows = await this.saleRepo.find({
+      where: { ...holderScope(ctx), receiptId },
+      relations: { actor: true, rejectedBy: true },
+      order: { date: 'ASC' },
+    });
+    if (!rows.length) throw new NotFoundException('Receipt not found');
+    return rows;
+  }
+
+  /**
+   * Reject a whole receipt: every live line is voided and its pieces returned,
+   * in ONE transaction — if any line fails, nothing changes. Same rules as one
+   * line (own books only; a mini only before handing over). Lines already
+   * voided are skipped, so a replay from the offline queue changes nothing.
+   * Every line shares one timestamp, which is how the activity log shows the
+   * rejection as one receipt.
+   */
+  async rejectReceipt(ctx: ActorContext, receiptId: string, dto: RejectSaleDto): Promise<SaleTransaction[]> {
+    const rows = await this.saleRepo.find({ where: { ...holderScope(ctx), receiptId } });
+    if (!rows.length) throw new NotFoundException('Receipt not found');
+    const live = rows.filter((r) => !r.rejectedAt);
+    for (const row of live) await this.assertMiniSaleNotSealed(ctx, row, 'reject');
+
+    const reason = dto.reason?.trim() || null;
+    const at = new Date();
+    return this.dataSource.transaction(async (manager) => {
+      const out: SaleTransaction[] = [];
+      for (const row of rows) {
+        const fresh = await manager.findOne(SaleTransaction, {
+          where: { id: row.id },
+          lock: { mode: 'pessimistic_write' },
         });
+        if (!fresh) throw new NotFoundException('Sale not found');
+        out.push(
+          fresh.rejectedAt
+            ? fresh
+            : await this.voidRow(manager, ctx.effectiveOwnerId, fresh, ctx.actorId, reason, at),
+        );
       }
-
-      fresh.rejectedAt = new Date();
-      fresh.rejectedById = rejectedById;
-      fresh.rejectionReason = reason;
-      return manager.save(SaleTransaction, fresh);
+      return out;
     });
   }
 
@@ -867,7 +1080,14 @@ export class SalesService {
     const reason = dto.amendReason?.trim() || 'Amended';
     // The corrected sale. Drop the idempotency key: an amend is an explicit new
     // write, never a replay of the voided row.
-    const corrected: RecordSaleDto = { ...dto, clientSaleId: undefined };
+    // It stays on the receipt it corrects, with that receipt's client.
+    const corrected: RecordSaleDto = {
+      ...dto,
+      clientSaleId: undefined,
+      receiptId: dto.receiptId?.trim() || original.receiptId || undefined,
+      clientName: dto.clientName ?? original.clientName ?? undefined,
+      clientPhone: dto.clientPhone ?? original.clientPhone ?? undefined,
+    };
 
     return this.dataSource.transaction(async (manager) => {
       const now = new Date();

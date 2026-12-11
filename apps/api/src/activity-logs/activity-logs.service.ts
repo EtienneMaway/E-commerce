@@ -90,6 +90,7 @@ export class ActivityLogsService {
 
     const fetchers: Promise<ActivityLogEntry[]>[] = [];
     if (types.includes(ActivityLogType.SALE)) fetchers.push(this.loadSales(ctx, actor, range));
+    if (types.includes(ActivityLogType.SALE_REJECTED)) fetchers.push(this.loadSaleRejections(ctx, actor, range));
     if (types.includes(ActivityLogType.CONSIGNMENT)) fetchers.push(this.loadConsignmentItems(ctx, actor, range));
     if (types.includes(ActivityLogType.EXTERNAL_PRODUCT_OUT) ||
         types.includes(ActivityLogType.EXTERNAL_PAYMENT_IN) ||
@@ -164,6 +165,55 @@ export class ActivityLogsService {
       resourceId: s.id,
       resourceType: 'sale',
     }));
+  }
+
+  /**
+   * Rejections, by whoever rejected them, at the time they did. A whole-receipt
+   * rejection stamps every line with one timestamp, so lines sharing receipt +
+   * time + person are one entry; rejecting a single line is its own entry.
+   */
+  private async loadSaleRejections(
+    ctx: ActorContext,
+    actor: ActorCond | null,
+    range: { from: Date | null; to: Date | null },
+  ): Promise<ActivityLogEntry[]> {
+    const qb = this.saleRepo
+      .createQueryBuilder('sale')
+      .leftJoinAndSelect('sale.rejectedBy', 'rejectedBy')
+      .where(...holderCond('sale', ctx))
+      .andWhere('sale.rejected_at IS NOT NULL')
+      // An amend voids the old line too, but that shows as the corrected sale.
+      .andWhere('sale.amended_to_id IS NULL');
+    applyActorCondToQb(qb, 'sale.rejected_by_id', actor);
+    if (range.from) qb.andWhere('sale.rejected_at >= :from', { from: range.from });
+    if (range.to) qb.andWhere('sale.rejected_at <= :to', { to: range.to });
+    const rows = await qb.orderBy('sale.rejectedAt', 'DESC').take(MAX_ROWS_PER_SOURCE).getMany();
+
+    const groups = new Map<string, SaleTransaction[]>();
+    for (const r of rows) {
+      const key = `${r.receiptId ?? r.id}|${r.rejectedAt!.getTime()}|${r.rejectedById ?? ''}`;
+      groups.set(key, [...(groups.get(key) ?? []), r]);
+    }
+    return [...groups.values()].map((lines) => {
+      const first = lines[0];
+      const amount = lines.reduce((s, l) => s + Number(l.salePrice) * l.qtySold, 0);
+      const what =
+        lines.length > 1
+          ? `receipt ${first.receiptId} (${lines.length} products)`
+          : `${first.qtySold}× ${cap(first.productName)}${first.variantLabel ? ` (${first.variantLabel})` : ''}` +
+            (first.receiptId ? ` from receipt ${first.receiptId}` : '');
+      return {
+        id: `sale_rejected:${first.id}`,
+        type: ActivityLogType.SALE_REJECTED,
+        timestamp: first.rejectedAt!.toISOString(),
+        actor: first.rejectedBy ? { id: first.rejectedBy.id, username: first.rejectedBy.username } : null,
+        summary: `Rejected ${what}${first.rejectionReason ? ` — “${first.rejectionReason}”` : ''}`,
+        amount: String(amount),
+        productName: lines.length > 1 ? null : first.productName,
+        resourceId: first.receiptId ?? first.id,
+        resourceType: 'sale',
+      };
+    });
   }
 
   private async loadConsignmentItems(

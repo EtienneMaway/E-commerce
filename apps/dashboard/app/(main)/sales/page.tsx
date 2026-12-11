@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tansta
 import Link from 'next/link';
 import { salesApi, inventoryApi } from '../../../lib/api';
 import { QK } from '../../../lib/query-keys';
-import { formatDate, breakdownQuantity, formatBreakdown } from '../../../lib/utils';
+import { formatDate } from '../../../lib/utils';
 import { useFormatCurrency } from '../../../lib/currency';
 import { DataTable, type Column } from '../../../components/ui/DataTable';
 import { Badge } from '../../../components/ui/Badge';
@@ -20,11 +20,16 @@ import { useT } from '../../../lib/i18n';
 import { usePermissions } from '../../../lib/permissions';
 import { saleReceiptHtml } from '../../../lib/print-templates';
 import { PrintDialog } from '../../../components/ui/PrintDialog';
-import { generateReceiptId, type ReceiptData } from '../../../lib/thermal-receipt';
+import { type ReceiptData } from '../../../lib/thermal-receipt';
 import { getErrorMessage } from '../../../lib/utils';
 import { useShopScope } from '../../../hooks/use-shop-scope';
 import { personHandle } from '../../../lib/person';
 import { Button } from '../../../components/ui/Button';
+import {
+  ReceiptDetailDialog,
+  type ReceiptRow,
+  type SaleLine,
+} from '../../../components/sales/ReceiptDetailDialog';
 
 type Period = '7d' | '30d' | '90d' | 'all' | 'custom';
 
@@ -80,29 +85,10 @@ function listParams(period: Period, custom: CustomRange, actorId?: string): {
   return { period, actorId };
 }
 
-interface Row {
-  id: string;
-  productName: string;
-  /** Size sold, for a sized (carton-with-sizes) product. Null for simple ones. */
-  variantLabel: string | null;
-  source: string;
-  qtySold: number;
-  unitCost: string;
-  salePrice: string;
-  profit: string;
-  isLoss: boolean;
-  date: string;
-  actorId: string | null;
-  actor: { id: string; username: string } | null;
-  originalUnitPrice: string | null;
-  discountReason: string | null;
-  /** Set once the sale was rejected as a mistake — the row is kept forever. */
-  rejectedAt: string | null;
-  rejectionReason: string | null;
-  rejectedBy: { id: string; username: string } | null;
-  /** Branch that made the sale — shown as a column under "All branches". */
-  shopId: string;
-}
+/** What the reject confirmation is about: one product line, or a whole receipt. */
+type RejectJob =
+  | { kind: 'line'; line: SaleLine }
+  | { kind: 'receipt'; receipt: ReceiptRow };
 
 export default function SalesPage() {
   const t = useT();
@@ -113,17 +99,25 @@ export default function SalesPage() {
   const [period, setPeriod] = useState<Period>('30d');
   const [custom, setCustom] = useState<CustomRange>({ from: '', to: '' });
   const [actorFilter, setActorFilter] = useState<string>(ACTOR_FILTER_ALL);
-  const [printRow, setPrintRow] = useState<Row | null>(null);
+  // A receipt to print, with its live lines.
+  const [printJob, setPrintJob] = useState<{ receipt: ReceiptRow; lines: SaleLine[] } | null>(null);
   // Which side of the rejection line the table is showing. 'active' is the
   // default so every existing view keeps its exact meaning.
   const [status, setStatus] = useState<'active' | 'rejected'>('active');
-  const [rejectRow, setRejectRow] = useState<Row | null>(null);
+  const [openReceipt, setOpenReceipt] = useState<ReceiptRow | null>(null);
+  const [rejectJob, setRejectJob] = useState<RejectJob | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const qc = useQueryClient();
+  // Rejecting is the mirror of recording, so it rides on the same permission.
+  const mayReject = status === 'active' && can('sales.record');
 
   const rejectMutation = useMutation({
-    mutationFn: (vars: { id: string; reason?: string }) =>
-      salesApi.reject(vars.id, vars.reason ? { reason: vars.reason } : {}),
+    mutationFn: (vars: { job: RejectJob; reason?: string }) => {
+      const body = vars.reason ? { reason: vars.reason } : {};
+      return vars.job.kind === 'receipt'
+        ? salesApi.rejectReceipt(vars.job.receipt.receiptId, body)
+        : salesApi.reject(vars.job.line.id, body);
+    },
     onSuccess: () => {
       // Everything downstream of a sale moves: the list, stock, the cash
       // position and the profit cards.
@@ -132,7 +126,8 @@ export default function SalesPage() {
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
       qc.invalidateQueries({ queryKey: ['mini-settlements'] });
-      setRejectRow(null);
+      qc.invalidateQueries({ queryKey: ['activity-logs'] });
+      setRejectJob(null);
       setRejectReason('');
     },
     onError: (err) => alert(getErrorMessage(err)),
@@ -153,7 +148,7 @@ export default function SalesPage() {
     (r.variantLabel ? sizePpc.get(`${r.productName}|${r.variantLabel}`) : ppcMap.get(r.productName)) ?? null;
   /** Sized rows print as "product · size" — two sizes of one product would
    *  otherwise reprint as two identical lines. */
-  const receiptName = (r: Row): string =>
+  const receiptName = (r: SaleLine): string =>
     r.variantLabel ? `${r.productName} · ${r.variantLabel}` : r.productName;
 
   const PERIODS: { label: string; value: Period }[] = [
@@ -164,23 +159,16 @@ export default function SalesPage() {
     { label: t.sales.periodCustom, value: 'custom' },
   ];
 
-  const COLUMNS: Column<Row>[] = [
+  const COLUMNS: Column<ReceiptRow>[] = [
     {
-      key: 'productName', header: t.sales.colProduct, sortable: true,
+      key: 'receiptId', header: t.sales.colReceipt, sortable: true,
       render: (r) => (
         <div className="flex flex-col gap-0.5">
-          <span className="font-medium" style={{ color: 'var(--foreground)' }}>
-            {r.productName.charAt(0).toUpperCase() + r.productName.slice(1)}
-            {r.variantLabel ? ` · ${r.variantLabel}` : ''}
+          <span className="font-semibold" style={{ color: 'var(--foreground)' }}>{r.receiptId}</span>
+          <span className="text-xs capitalize truncate max-w-[260px]" style={{ color: 'var(--muted)' }} title={r.products}>
+            {r.products}
           </span>
-          <ActorPill
-            actor={r.actor}
-            viewerId={user?.id}
-            discount={{
-              originalUnitPrice: r.originalUnitPrice,
-              discountReason: r.discountReason,
-            }}
-          />
+          <ActorPill actor={r.actor} viewerId={user?.id} />
         </div>
       ),
     },
@@ -192,45 +180,55 @@ export default function SalesPage() {
             key: 'shopId',
             header: t.shops.branch,
             sortable: true,
-            getValue: (r: Row) => shopName(r.shopId),
-            render: (r: Row) => (
+            getValue: (r: ReceiptRow) => shopName(r.shopId),
+            render: (r: ReceiptRow) => (
               <span style={{ color: 'var(--muted)' }}>{shopName(r.shopId) || '—'}</span>
             ),
-          } as Column<Row>,
+          } as Column<ReceiptRow>,
         ]
       : []),
     {
-      key: 'source', header: t.sales.colSource,
-      render: (r) => <Badge label={r.source === 'PERSONAL' ? t.sales.sourcePersonal : t.sales.sourceSupplier} variant={r.source === 'PERSONAL' ? 'personal' : 'supplier'} />,
+      key: 'clientName', header: t.sales.colClient, sortable: true,
+      getValue: (r) => r.clientName ?? '',
+      render: (r) =>
+        r.clientName || r.clientPhone ? (
+          <div className="flex flex-col">
+            <span style={{ color: 'var(--foreground)' }}>{r.clientName ?? ''}</span>
+            {r.clientPhone && <span className="text-xs" style={{ color: 'var(--muted)' }}>{r.clientPhone}</span>}
+          </div>
+        ) : (
+          <span style={{ color: 'var(--muted)' }}>—</span>
+        ),
     },
     {
-      key: 'qtySold', header: t.sales.colQty, sortable: true,
-      // Sort on the raw piece count; render the packaging breakdown. A product
-      // with piecesPerCarton set shows e.g. "2 ctn  1 dz  3 pcs  (51 total)";
-      // a loose product (no carton) shows "51 pcs". ppcMap keys already align
-      // with sale productName (same map drives receipt printing below).
-      getValue: (r) => r.qtySold,
-      render: (r) => formatBreakdown(breakdownQuantity(r.qtySold, ppcMap.get(r.productName) ?? null)),
+      key: 'lines', header: t.sales.colProducts, sortable: true,
+      getValue: (r) => r.lines,
+      render: (r) => (
+        <div className="flex flex-col">
+          <span>{t.sales.productsCount(r.lines)}</span>
+          {status === 'active' && r.voidedLines > 0 && (
+            <span className="text-xs" style={{ color: 'var(--danger)' }}>{t.sales.voidedLines(r.voidedLines)}</span>
+          )}
+        </div>
+      ),
     },
     {
-      key: 'unitCost', header: t.sales.colUnitCost, sortable: true,
-      getValue: (r) => parseFloat(r.unitCost),
-      render: (r) => formatCurrency(r.unitCost),
-    },
-    {
-      key: 'salePrice', header: t.sales.colSalePrice, sortable: true,
-      getValue: (r) => parseFloat(r.salePrice),
-      render: (r) => formatCurrency(r.salePrice),
+      key: 'total', header: t.sales.colTotalPaid, sortable: true,
+      getValue: (r) => parseFloat(r.total),
+      render: (r) => <span className="font-semibold">{formatCurrency(r.total)}</span>,
     },
     {
       key: 'profit', header: t.sales.colProfit, sortable: true,
       getValue: (r) => parseFloat(r.profit),
-      render: (r) => (
-        <Badge
-          label={r.isLoss ? `-${formatCurrency(Math.abs(parseFloat(r.profit)).toFixed(4))}` : `+${formatCurrency(r.profit)}`}
-          variant={r.isLoss ? 'loss' : 'profit'}
-        />
-      ),
+      render: (r) => {
+        const p = parseFloat(r.profit);
+        return (
+          <Badge
+            label={p < 0 ? `-${formatCurrency(Math.abs(p).toFixed(4))}` : `+${formatCurrency(r.profit)}`}
+            variant={p < 0 ? 'loss' : 'profit'}
+          />
+        );
+      },
     },
     { key: 'date', header: t.sales.colDate, sortable: true, getValue: (r) => r.date, render: (r) => formatDate(r.date) },
     // Only on the rejected view: when it happened, who did it and why.
@@ -240,8 +238,8 @@ export default function SalesPage() {
             key: 'rejectedAt',
             header: t.sales.colRejected,
             sortable: true,
-            getValue: (r: Row) => r.rejectedAt ?? '',
-            render: (r: Row) => (
+            getValue: (r: ReceiptRow) => r.rejectedAt ?? '',
+            render: (r: ReceiptRow) => (
               <div className="flex flex-col gap-0.5">
                 <span>{r.rejectedAt ? formatDate(r.rejectedAt) : '—'}</span>
                 {r.rejectedBy && (
@@ -256,29 +254,37 @@ export default function SalesPage() {
                 )}
               </div>
             ),
-          } as Column<Row>,
+          } as Column<ReceiptRow>,
         ]
       : []),
     {
-      key: 'print',
+      key: 'actions',
       header: '',
       render: (r) => (
-        <div className="flex gap-1.5 justify-end">
-          <Button variant="secondary" size="sm"
-            onClick={() => setPrintRow(r)}
-            title={t.print.printBtn}
-          >
-            🖨️
-          </Button>
-          {/* Rejecting is the mirror of recording, so it rides on the same
-              permission — and a sale already rejected has no button at all. */}
-          {status === 'active' && can('sales.record') && (
+        // Buttons act on the row; clicking elsewhere on it opens the receipt.
+        <div className="flex gap-1.5 justify-end" onClick={(e) => e.stopPropagation()}>
+          {status === 'active' && (
+            <Button variant="secondary" size="sm"
+              onClick={async () => {
+                const lines = await qc.fetchQuery<SaleLine[]>({
+                  queryKey: QK.salesReceipt(r.receiptId),
+                  queryFn: () => salesApi.receipt(r.receiptId),
+                  staleTime: 15_000,
+                });
+                setPrintJob({ receipt: r, lines: lines.filter((l) => !l.rejectedAt) });
+              }}
+              title={t.print.printBtn}
+            >
+              🖨️
+            </Button>
+          )}
+          {mayReject && (
             <Button variant="danger" size="sm"
               onClick={() => {
-                setRejectRow(r);
+                setRejectJob({ kind: 'receipt', receipt: r });
                 setRejectReason('');
               }}
-              title={t.sales.rejectBtn}
+              title={t.sales.rejectReceiptBtn}
             >
               ⛔
             </Button>
@@ -289,36 +295,28 @@ export default function SalesPage() {
   ];
 
   // Fetch the whole filtered period (up to the API's hard cap) and paginate the
-  // table client-side. Without an explicit limit the API returned only its
-  // default 10 rows while reporting the true total, so widening a period could
-  // never reveal more than 10 and there was no pager to reach the rest — the
-  // filters looked broken. TABLE_PAGE_SIZE drives DataTable's own pager.
+  // table client-side. TABLE_PAGE_SIZE drives DataTable's own pager.
   const queryParams = {
     ...listParams(period, custom, resolveActorFilter(actorFilter)),
     limit: MAX_LIST_ROWS,
     status,
   };
   const { data, isLoading } = useQuery({
-    queryKey: QK.salesHistory(queryParams),
-    queryFn: () => salesApi.list(queryParams),
-    // Cache tuning so identical filters aren't re-fetched or re-aggregated: a
-    // filter already viewed this session serves from cache with no server hit,
-    // and keepPreviousData holds the current rows while the next filter loads
-    // instead of flashing a spinner (and re-mounting the table) each switch.
+    queryKey: QK.salesReceipts(queryParams),
+    queryFn: () => salesApi.receipts(queryParams),
+    // A filter already viewed this session serves from cache, and
+    // keepPreviousData holds the current rows while the next filter loads.
     staleTime: 60_000,
     placeholderData: keepPreviousData,
   });
 
-  const rows = ((data as { data: Row[]; total: number } | undefined)?.data) ?? [];
+  const rows = ((data as { data: ReceiptRow[]; total: number } | undefined)?.data) ?? [];
   const listTotal = (data as { total: number } | undefined)?.total ?? 0;
-  // True when the period holds more rows than the API cap returned, so the table
-  // shows only the most recent MAX_LIST_ROWS. The header count stays exact (it
-  // comes from the aggregate endpoint), so this note explains the difference.
+  // True when the period holds more receipts than the API cap returned.
   const isTruncated = listTotal > rows.length;
 
   // Period totals come from the dedicated profit-summary endpoint so they cover
-  // the WHOLE period — not just the rows on the current page (which was the old
-  // bug: the header summed only the visible ~10 rows).
+  // the WHOLE period — not just the rows on the current page.
   const sParams = { ...summaryParams(period, custom), actorId: resolveActorFilter(actorFilter) };
   const { data: summary } = useQuery({
     queryKey: QK.salesProfitSummary(sParams),
@@ -332,54 +330,99 @@ export default function SalesPage() {
   const totalProfit = summary ? parseFloat(summary.totalProfit) : 0;
   const txnCount = summary?.salesCount ?? listTotal;
 
+  const printLines = printJob?.lines ?? [];
+  const rejectTitle = rejectJob?.kind === 'receipt' ? t.sales.rejectReceiptTitle : t.sales.rejectTitle;
+  const rejectBody = !rejectJob
+    ? ''
+    : rejectJob.kind === 'receipt'
+      ? t.sales.rejectReceiptBody(rejectJob.receipt.receiptId, rejectJob.receipt.lines)
+      : t.sales.rejectBody(receiptName(rejectJob.line), rejectJob.line.qtySold);
+
   return (
     <div>
       <PrintDialog
-        open={!!printRow}
-        onClose={() => setPrintRow(null)}
+        open={!!printJob}
+        onClose={() => setPrintJob(null)}
         buildHtml={(fmt) => saleReceiptHtml({
-          items: printRow ? [{ productName: printRow.productName, sizeLabel: printRow.variantLabel, qtySold: printRow.qtySold, salePrice: printRow.salePrice, piecesPerCarton: ppcFor(printRow) }] : [],
-          date: printRow?.date ?? '',
+          items: printLines.map((l) => ({
+            productName: l.productName,
+            sizeLabel: l.variantLabel,
+            qtySold: l.qtySold,
+            salePrice: l.salePrice,
+            piecesPerCarton: ppcFor(l),
+          })),
+          date: printJob?.receipt.date ?? '',
+          receiptId: printJob?.receipt.receiptId,
           formatCurrency: fmt,
-          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton, receiptNo: t.sales.receiptNo },
         })}
         buildReceiptData={(rate): ReceiptData => {
-          // Convert the stored USD sale into FC for the thermal receipt. The
-          // SaleTransaction only carries total pieces (no carton breakdown),
-          // so the packaging line is omitted — but the carton-tier price
-          // line still renders via piecesPerCarton, mirroring the mobile
-          // re-print look.
+          // Convert the stored USD sales into FC for the thermal receipt. The
+          // sale rows only carry total pieces, so cartons are worked out from
+          // each product's carton size.
           const r = parseFloat(rate) || 1;
-          if (!printRow) {
+          if (!printJob) {
             return { items: [], grandTotalFc: 0, markupPct: 0, date: '' };
           }
-          const unitUsd = parseFloat(printRow.salePrice);
-          const unitFc = unitUsd * r;
-          const ppc = ppcFor(printRow);
-          return {
-            items: [{
-              productName: receiptName(printRow),
-              qty: printRow.qtySold,
+          const items = printLines.map((l) => {
+            const unitFc = parseFloat(l.salePrice) * r;
+            return {
+              productName: receiptName(l),
+              qty: l.qtySold,
               unitPriceFc: unitFc,
-              totalFc: unitFc * printRow.qtySold,
-              piecesPerCarton: ppc,
-            }],
-            grandTotalFc: unitFc * printRow.qtySold,
+              totalFc: unitFc * l.qtySold,
+              piecesPerCarton: ppcFor(l),
+            };
+          });
+          const first = printLines[0];
+          return {
+            items,
+            grandTotalFc: items.reduce((s, it) => s + it.totalFc, 0),
             markupPct: 0,
-            date: new Date(printRow.date).toLocaleString('fr-CD'),
+            date: new Date(printJob.receipt.date).toLocaleString('fr-CD'),
             businessName: user?.name ?? undefined,
             businessHandle: user?.username,
-            sellerName: printRow.actor ? undefined : user?.name ?? undefined,
-            sellerUsername: printRow.actor?.username ?? user?.username,
-            receiptId: generateReceiptId(),
+            sellerName: first?.actor ? undefined : user?.name ?? undefined,
+            sellerUsername: first?.actor?.username ?? user?.username,
+            receiptId: printJob.receipt.receiptId,
+            clientName: printJob.receipt.clientName ?? undefined,
+            clientPhone: printJob.receipt.clientPhone ?? undefined,
           };
         }}
       />
-      {rejectRow && (
+      <ReceiptDetailDialog
+        receipt={openReceipt}
+        viewerId={user?.id}
+        ppcFor={ppcFor}
+        onClose={() => setOpenReceipt(null)}
+        onPrint={(receipt, lines) => {
+          setOpenReceipt(null);
+          setPrintJob({ receipt, lines });
+        }}
+        onRejectLine={
+          mayReject
+            ? (line) => {
+                setOpenReceipt(null);
+                setRejectJob({ kind: 'line', line });
+                setRejectReason('');
+              }
+            : undefined
+        }
+        onRejectReceipt={
+          mayReject
+            ? (receipt) => {
+                setOpenReceipt(null);
+                setRejectJob({ kind: 'receipt', receipt });
+                setRejectReason('');
+              }
+            : undefined
+        }
+      />
+      {rejectJob && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)' }}
-          onClick={() => setRejectRow(null)}
+          onClick={() => setRejectJob(null)}
         >
           <div
             className="card w-full max-w-md p-5"
@@ -387,15 +430,10 @@ export default function SalesPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-lg font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
-              {t.sales.rejectTitle}
+              {rejectTitle}
             </h2>
             <p className="text-sm mb-4" style={{ color: 'var(--muted)' }}>
-              {t.sales.rejectBody(
-                rejectRow.variantLabel
-                  ? `${rejectRow.productName} · ${rejectRow.variantLabel}`
-                  : rejectRow.productName,
-                rejectRow.qtySold,
-              )}
+              {rejectBody}
             </p>
             <label className="block text-xs font-semibold mb-1" style={{ color: 'var(--foreground)' }}>
               {t.sales.rejectReasonLabel}
@@ -408,16 +446,13 @@ export default function SalesPage() {
               onChange={(e) => setRejectReason(e.target.value)}
             />
             <div className="flex gap-2 justify-end">
-              <Button variant="ghost" onClick={() => setRejectRow(null)}>
+              <Button variant="ghost" onClick={() => setRejectJob(null)}>
                 {t.sales.rejectCancel}
               </Button>
               <Button variant="danger"
                 disabled={rejectMutation.isPending}
                 onClick={() =>
-                  rejectMutation.mutate({
-                    id: rejectRow.id,
-                    reason: rejectReason.trim() || undefined,
-                  })
+                  rejectMutation.mutate({ job: rejectJob, reason: rejectReason.trim() || undefined })
                 }
               >
                 {t.sales.rejectConfirm}
@@ -497,18 +532,23 @@ export default function SalesPage() {
           <div className="loading-state"><div className="spinner" /><span>{t.sales.loading}</span></div>
         ) : (
           <>
-            {status === 'rejected' && (
+            {status === 'rejected' ? (
               <p className="text-sm mb-3" style={{ color: 'var(--muted)' }}>
                 {rows.length === 0 ? t.sales.noRejected : t.sales.rejectedNote}
               </p>
+            ) : (
+              rows.length > 0 && (
+                <p className="text-xs mb-2" style={{ color: 'var(--muted)' }}>{t.sales.openReceiptHint}</p>
+              )
             )}
             <DataTable
               columns={COLUMNS}
               data={rows}
-              keyField="id"
-              searchPlaceholder={t.sales.searchPlaceholder}
-              searchFields={['productName']}
+              keyField="receiptId"
+              searchPlaceholder={t.sales.searchReceipts}
+              searchFields={['receiptId', 'clientName', 'clientPhone', 'products']}
               pageSize={TABLE_PAGE_SIZE}
+              onRowClick={setOpenReceipt}
             />
             {isTruncated && (
               <p className="text-xs mt-2" style={{ color: 'var(--muted)' }}>

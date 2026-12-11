@@ -10,6 +10,22 @@ import { getErrorMessage } from '../../lib/utils';
 import { useT } from '../../lib/i18n';
 import { showAlert } from '../../lib/alert';
 import { FormModal } from '../ui/FormModal';
+import { marginState } from '../../lib/price-margin';
+
+/** Amber at the agreed price, red below it (with the loss per piece). */
+function MarginNote({ sell, cost }: { sell: number; cost: number; perLabel?: string }) {
+  const t = useT();
+  if (!(sell > 0)) return null;
+  const state = marginState(sell, cost);
+  if (state === 'profit') return null;
+  return state === 'even' ? (
+    <Text className="text-warning text-xs font-medium -mt-1 mb-2">{t.priceMargin.even}</Text>
+  ) : (
+    <Text className="text-danger text-xs font-bold -mt-1 mb-2">
+      {t.priceMargin.belowNotAllowed(formatFcValue(Math.ceil(cost)))}
+    </Text>
+  );
+}
 
 interface Props {
   visible: boolean;
@@ -36,8 +52,9 @@ interface Entry {
 /**
  * Mini-employee raises the selling price on their own consigned-in stock. For a
  * simple product one FC price applies to every lot; for a sized product each
- * size gets its own FC price. The API floors each at the agreed price (the lot's
- * unit cost).
+ * size gets its own FC price. Exactly the agreed price is allowed with an amber
+ * warning; below it is refused (only the owner may). Every edit moves all their unsold
+ * stock of the product and is remembered for the next give.
  */
 export function EditMiniPriceModal({
   visible,
@@ -133,7 +150,8 @@ export function EditMiniPriceModal({
           const fc = parseFloat(priceByVariant[g.variantId] ?? '');
           if (!(fc > 0)) continue;
           const priceUsd = (fc / g.rate).toFixed(4);
-          for (const e of g.lots) updates.push(inventoryApi.updateMiniSellingPrice(e.id, priceUsd));
+          // One lot is enough: the API moves every unsold lot of the size.
+          updates.push(inventoryApi.updateMiniSellingPrice(g.lots[0].id, priceUsd));
         }
         // Carton price (whole-carton selling price the mini charges).
         const cFc = parseFloat(cartonPriceFc);
@@ -143,7 +161,7 @@ export function EditMiniPriceModal({
         return Promise.all(updates);
       }
       const priceUsd = ((parseFloat(priceFc) || 0) / r).toFixed(4);
-      return Promise.all(entries.map((e) => inventoryApi.updateMiniSellingPrice(e.id, priceUsd)));
+      return inventoryApi.updateMiniSellingPrice(entries[0].id, priceUsd);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.inventoryProducts });
@@ -153,8 +171,8 @@ export function EditMiniPriceModal({
     onError: (err) => showAlert(t.common.error, getErrorMessage(err)),
   });
 
-  const priceUsd = (parseFloat(priceFc) || 0) / r;
-  const belowFloor = entries.length > 0 && priceUsd < agreedUsd;
+  // Below what they owe is the owner's call alone — refused here and by the API.
+  const refuseBelow = (lines: string[]) => showAlert(t.common.error, lines.join('\n'));
 
   const handleSubmit = () => {
     if (isSized) {
@@ -165,25 +183,16 @@ export function EditMiniPriceModal({
           showAlert(t.common.error, t.miniEmployee.priceInvalid);
           return;
         }
-        if (fc / g.rate < g.agreedUsd) {
-          showAlert(
-            t.common.error,
-            `${g.label}: ${t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(g.agreedUsd * g.rate)))}`,
-          );
-          return;
-        }
       }
-      if (showCarton) {
-        const cFc = parseFloat(cartonPriceFc);
-        if (cFc > 0 && cFc / cartonRate < cartonFloorUsd) {
-          showAlert(
-            t.common.error,
-            `${t.sizedSale.cartonPrice}: ${t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(cartonFloorUsd * cartonRate)))}`,
-          );
-          return;
-        }
+      const losses = sizeGroups
+        .filter((g) => marginState(parseFloat(priceByVariant[g.variantId] ?? ''), g.agreedUsd * g.rate) === 'loss')
+        .map((g) => `${g.label}: ${t.priceMargin.belowNotAllowed(formatFcValue(Math.ceil(g.agreedUsd * g.rate)))}`);
+      const cFc = parseFloat(cartonPriceFc);
+      if (showCarton && cFc > 0 && marginState(cFc, cartonFloorUsd * cartonRate) === 'loss') {
+        losses.push(`${t.sizedSale.cartonPrice}: ${t.priceMargin.belowNotAllowed(formatFcValue(Math.ceil(cartonFloorUsd * cartonRate)))}`);
       }
-      mutate();
+      if (losses.length) refuseBelow(losses);
+      else mutate();
       return;
     }
     if (!entries.length) return;
@@ -191,8 +200,9 @@ export function EditMiniPriceModal({
       showAlert(t.common.error, t.miniEmployee.priceInvalid);
       return;
     }
-    if (belowFloor) {
-      showAlert(t.common.error, t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(agreedUsd * r))));
+    const fc = parseFloat(priceFc);
+    if (marginState(fc, agreedUsd * r) === 'loss') {
+      refuseBelow([t.priceMargin.belowNotAllowed(formatFcValue(Math.ceil(agreedUsd * r)))]);
       return;
     }
     mutate();
@@ -209,9 +219,10 @@ export function EditMiniPriceModal({
             <Text className="text-primary font-medium">{t.common.cancel}</Text>
           </TouchableOpacity>
         </View>
-        <Text className="text-muted text-sm mb-5">
+        <Text className="text-muted text-sm mb-1">
           {isSized ? t.sizedSale.editPricesSub : t.miniEmployee.priceSubtitle}
         </Text>
+        <Text className="text-muted text-xs mb-5">{t.priceMargin.remembered}</Text>
 
         {isLoading ? (
           <ActivityIndicator className="mt-6" />
@@ -221,7 +232,6 @@ export function EditMiniPriceModal({
           <>
             {sizeGroups.map((g) => {
               const fc = parseFloat(priceByVariant[g.variantId] ?? '');
-              const below = fc > 0 && fc / g.rate < g.agreedUsd;
               return (
                 <View key={g.variantId} className="mb-2">
                   <Input
@@ -233,11 +243,7 @@ export function EditMiniPriceModal({
                     placeholder="0"
                     keyboardType="number-pad"
                   />
-                  {below && (
-                    <Text className="text-danger text-xs -mt-2 mb-2">
-                      {t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(g.agreedUsd * g.rate)))}
-                    </Text>
-                  )}
+                  <MarginNote sell={fc} cost={g.agreedUsd * g.rate} />
                 </View>
               );
             })}
@@ -255,11 +261,7 @@ export function EditMiniPriceModal({
                   placeholder="0"
                   keyboardType="number-pad"
                 />
-                {parseFloat(cartonPriceFc) > 0 && parseFloat(cartonPriceFc) / cartonRate < cartonFloorUsd && (
-                  <Text className="text-danger text-xs -mt-2 mb-2">
-                    {t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(cartonFloorUsd * cartonRate)))}
-                  </Text>
-                )}
+                <MarginNote sell={parseFloat(cartonPriceFc)} cost={cartonFloorUsd * cartonRate} perLabel={t.priceMargin.perCarton} />
               </View>
             )}
 
@@ -278,11 +280,7 @@ export function EditMiniPriceModal({
               placeholder="0"
               keyboardType="number-pad"
             />
-            {belowFloor && (
-              <Text className="text-danger text-xs mb-2">
-                {t.miniEmployee.priceBelowAgreed(formatFcValue(Math.ceil(agreedUsd * r)))}
-              </Text>
-            )}
+            <MarginNote sell={parseFloat(priceFc)} cost={agreedUsd * r} />
             <Button label={t.miniEmployee.priceSubmit} onPress={handleSubmit} loading={isPending} className="mt-2" />
           </>
         )}

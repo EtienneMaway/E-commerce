@@ -35,6 +35,7 @@ import {
 import { useFormatCurrency, useExchangeRate, usdToFcStr, formatFcValue, formatMoney } from '../../lib/currency';
 import { fromCachedProduct } from '../../lib/offline-products';
 import { useT } from '../../lib/i18n';
+import { marginState } from '../../lib/price-margin';
 import { useAuthStore } from '../../store/auth.store';
 import { useOfflineStore } from '../../store/offline.store';
 import { printReceipt, shareReceiptAsPdf, generateReceiptId, type ReceiptData } from '../../lib/receipt';
@@ -143,6 +144,8 @@ interface SizedCartLine {
   rate: string; // this size's FC/USD rate (mini-locked or live)
   qty: number;
   unitPriceFc: number; // rounded FC per piece
+  /** This size's cost per piece in FC (a mini's agreed price), for the margin note. */
+  unitCostFc: number;
   available: number;
 }
 
@@ -179,6 +182,9 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
   // the live rate — so a rate change never shifts the agreed prices or what they
   // enter/owe. Owner/full employees always use the live rate.
   const isMini = user?.activeEmployment?.tier === 'SALES_ONLY';
+  // Only the owner may sell below the buying / agreed price (the API refuses
+  // anyone else); at exactly that price everyone may, with a warning.
+  const mayGoBelowCost = !user?.activeEmployment;
   const rateForProduct = (p: Pick<ProductSummary, 'usdToFcRateSnapshot'>): string =>
     isMini && p.usdToFcRateSnapshot ? p.usdToFcRateSnapshot : exchangeRate;
   const { isOffline, cachedProducts, recordOfflineSale, attachOfflineClient } = useOfflineStore();
@@ -376,6 +382,7 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
         rate,
         qty: 1,
         unitPriceFc: Math.round(parseFloat(v.sellingPrice) * (parseFloat(rate) || 1)),
+        unitCostFc: (parseFloat(v.unitCost) || 0) * (parseFloat(rate) || 1),
         available: v.available,
       });
       return next;
@@ -479,6 +486,13 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
   };
 
   const allValid = cartArray.length > 0 && cartArray.every((i) => isItemValid(i).ok);
+  // A non-owner line priced below cost can't be submitted (online or queued offline).
+  const lineBelowCost = (sellFc: number, costFc: number): boolean =>
+    costFc > 0 && sellFc > 0 && marginState(sellFc, costFc) === 'loss';
+  const blockedBelowCost =
+    !mayGoBelowCost &&
+    (cartArray.some((i) => lineBelowCost(effectiveUnitPriceFc(i), parseFloat(i.unitCostFc))) ||
+      sizedLinesArray.some((l) => lineBelowCost(l.unitPriceFc, Math.round(l.unitCostFc))));
 
   // ── Submission ───────────────────────────────────────────────────────────
   /**
@@ -1079,6 +1093,23 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
                       </View>
                     </View>
                   )}
+                  {isSel && row && (() => {
+                    // Same amber / red note as simple lines, against this size's cost
+                    // (a mini's agreed price) at the line's own rate.
+                    const costFc = row.unitCostFc;
+                    const state = costFc > 0 ? marginState(row.unitPriceFc, Math.round(costFc)) : 'profit';
+                    if (state === 'profit') return null;
+                    return state === 'even' ? (
+                      <Text className="text-warning text-[11px] font-medium px-3 pb-2">⚠ {t.priceMargin.even}</Text>
+                    ) : (
+                      <Text className="text-danger text-[11px] font-bold px-3 pb-2">
+                        ⚠{' '}
+                        {mayGoBelowCost
+                          ? t.priceMargin.loss(formatFcValue(Math.ceil(costFc - row.unitPriceFc)))
+                          : t.priceMargin.notAllowed(formatFcValue(Math.ceil(costFc)))}
+                      </Text>
+                    );
+                  })()}
                 </View>
               );
             })}
@@ -1179,6 +1210,13 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
               return (
                 <View key={key} className="border-t border-border pt-3 mb-2">
                   <Text className="text-text font-semibold capitalize">{label}</Text>
+                  {p.kind === 'simple' && parseFloat(p.potentialLoss) > 0 ? (
+                    <Text className="text-danger font-bold text-base mt-0.5">
+                      {t.recordSaleModal.lossAmount(formatCurrency(p.potentialLoss))}
+                    </Text>
+                  ) : p.kind === 'simple' ? (
+                    <Text className="text-warning font-semibold text-sm mt-0.5">{t.priceMargin.even}</Text>
+                  ) : null}
                   <Text className="text-muted text-xs mt-0.5">{p.warning}</Text>
                 </View>
               );
@@ -1540,18 +1578,28 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
                           </View>
                         ) : null}
 
-                        {/* Below-cost warning. Both values are FC so they're directly comparable.
-                            Mirrors the server's price guard floor: for a mini, unitCostFc IS the
-                            price the employer assigned them, so exactly matching it is the expected
-                            break-even, not a mistake — only strictly below it warns. */}
+                        {/* Price vs cost (for a mini, unitCostFc is the agreed price), both FC:
+                            amber at exactly the same price (no profit), red below it. Neither
+                            blocks — the server's price guard asks to confirm a real loss. */}
                         {(() => {
                           const cost = parseFloat(cartItem.unitCostFc);
                           const sell = effectiveUnitPriceFc(cartItem);
-                          const atOrBelowCost = isMini ? sell < cost : sell <= cost;
-                          if (!isNaN(cost) && cost > 0 && !isNaN(sell) && sell > 0 && atOrBelowCost) {
+                          if (isNaN(cost) || !(cost > 0) || isNaN(sell) || !(sell > 0)) return null;
+                          const state = marginState(sell, cost);
+                          if (state === 'even') {
                             return (
-                              <Text className="text-danger text-[11px] mt-2">
-                                ⚠ {t.recordSaleModal.sellingBelowCost}
+                              <Text className="text-warning text-[11px] font-medium mt-2">
+                                ⚠ {t.priceMargin.even}
+                              </Text>
+                            );
+                          }
+                          if (state === 'loss') {
+                            return (
+                              <Text className="text-danger text-[11px] font-bold mt-2">
+                                ⚠{' '}
+                                {mayGoBelowCost
+                                  ? t.priceMargin.loss(formatFcValue(Math.ceil(cost - sell)))
+                                  : t.priceMargin.notAllowed(formatFcValue(Math.ceil(cost)))}
                               </Text>
                             );
                           }
@@ -1598,7 +1646,11 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
               }
               onPress={handleSubmit}
               loading={isSubmitting}
-              disabled={(cart.size === 0 && sizedLinesArray.length === 0) || (cartArray.length > 0 && !allValid)}
+              disabled={
+                (cart.size === 0 && sizedLinesArray.length === 0) ||
+                (cartArray.length > 0 && !allValid) ||
+                blockedBelowCost
+              }
             />
           </View>
         </View>

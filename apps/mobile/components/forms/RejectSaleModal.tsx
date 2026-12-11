@@ -26,7 +26,8 @@ import { showAlert } from '../../lib/alert';
  *                so the server ends up with the same history either way.
  */
 export interface RejectTarget {
-  kind: 'server' | 'pending';
+  /** `receipt` — the whole receipt `id`, all or nothing (see `lines`). */
+  kind: 'server' | 'pending' | 'receipt';
   id: string;
   productName: string;
   /** Size of a server row — puts the pieces back on that size offline. */
@@ -35,6 +36,8 @@ export interface RejectTarget {
   qtySold: number;
   /** Profit of the sale, USD (server rows) — the offline expense limit gives it back. */
   profitUsd?: string | null;
+  /** Receipt only: its live lines, queued one by one offline (shelf + limit). */
+  lines?: { id: string; productName: string; variantId?: string | null; qtySold: number; profit: string }[];
 }
 
 interface Props {
@@ -65,12 +68,14 @@ export function RejectSaleModal({ target, onClose }: Props) {
 
   if (!target) return null;
 
+  const isReceipt = target.kind === 'receipt';
   const label = target.variantLabel
     ? `${target.productName} · ${target.variantLabel}`
     : target.productName;
 
   const invalidate = (): void => {
     qc.invalidateQueries({ queryKey: QK.salesHistory() });
+    qc.invalidateQueries({ queryKey: ['sales', 'receipt'] });
     qc.invalidateQueries({ queryKey: QK.inventoryProducts });
     qc.invalidateQueries({ queryKey: QK.inventory() });
     qc.invalidateQueries({ queryKey: QK.dashboardAll });
@@ -79,6 +84,16 @@ export function RejectSaleModal({ target, onClose }: Props) {
   };
 
   const queueIt = (): void => {
+    if (isReceipt) {
+      // Each line adjusts the offline shelf and expense limit; sync replays one
+      // whole-receipt rejection (all or nothing on the server).
+      for (const l of target.lines ?? []) {
+        recordOfflineRejection(l.id, l.productName, l.qtySold, reason.trim() || undefined, l.variantId, l.profit, target.id);
+      }
+      onClose();
+      showAlert(t.sales.rejectQueued, '');
+      return;
+    }
     recordOfflineRejection(
       target.id,
       target.productName,
@@ -107,7 +122,9 @@ export function RejectSaleModal({ target, onClose }: Props) {
 
     setSubmitting(true);
     try {
-      await salesApi.reject(target.id, reason.trim() ? { reason: reason.trim() } : {});
+      const body = reason.trim() ? { reason: reason.trim() } : {};
+      if (isReceipt) await salesApi.rejectReceipt(target.id, body);
+      else await salesApi.reject(target.id, body);
       invalidate();
       onClose();
       showAlert(t.sales.rejectDone, '');
@@ -132,9 +149,11 @@ export function RejectSaleModal({ target, onClose }: Props) {
         className="flex-1 justify-center bg-black/50 px-6"
       >
         <View className="bg-surface rounded-2xl p-5">
-          <Text className="font-bold text-xl text-text">{t.sales.rejectTitle}</Text>
-          <Text className="text-muted text-sm mt-1 mb-4 capitalize">
-            {t.sales.rejectBody(label, target.qtySold)}
+          <Text className="font-bold text-xl text-text">
+            {isReceipt ? t.sales.rejectReceiptTitle : t.sales.rejectTitle}
+          </Text>
+          <Text className={`text-muted text-sm mt-1 mb-4 ${isReceipt ? '' : 'capitalize'}`}>
+            {isReceipt ? t.sales.rejectReceiptBody(target.id, target.lines?.length ?? 0) : t.sales.rejectBody(label, target.qtySold)}
           </Text>
 
           <Text className="text-text text-xs font-semibold mb-1">

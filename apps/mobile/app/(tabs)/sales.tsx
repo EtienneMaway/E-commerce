@@ -8,8 +8,10 @@ import {
   ActivityIndicator,
   TextInput,
 } from 'react-native';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
-import { salesApi } from '../../lib/api';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
+import { salesApi, type ReceiptSummary } from '../../lib/api';
+import { ReceiptDetailSheet, type ReceiptLine } from '../../components/sales/ReceiptDetailSheet';
+import { showAlert } from '../../lib/alert';
 import { usePagedList, fromDataTotal, MOBILE_PAGE_SIZE } from '../../lib/paged-list';
 import { useIsOnline } from '../../lib/connectivity';
 import { ListFooter } from '../../components/ui/ListFooter';
@@ -24,7 +26,7 @@ import { ScreenHeader } from '../../components/ui/ScreenHeader';
 import { CARD_SHADOW } from '../../components/ui/Card';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PersonaBanner } from '../../components/ui/PersonaBanner';
-import { ReprintReceiptModal } from '../../components/forms/ReprintReceiptModal';
+import { ReprintReceiptModal, type PendingReprint } from '../../components/forms/ReprintReceiptModal';
 import { RejectSaleModal, type RejectTarget } from '../../components/forms/RejectSaleModal';
 import { useOfflineStore } from '../../store/offline.store';
 import { useT } from '@/lib/i18n';
@@ -36,30 +38,6 @@ type HistoryPeriod = '7d' | '30d' | '90d' | 'all';   // maps to SalesHistoryPeri
 type TopPeriod = 'today' | 'week' | 'month';           // maps to SalesPeriod
 type RankBy = 'qty' | 'revenue' | 'profit';
 
-interface SaleRow {
-  id: string;
-  productName: string;
-  /** Size sold, for a sized (carton-with-sizes) product. Null for simple ones. */
-  variantId?: string | null;
-  variantLabel?: string | null;
-  source: string;
-  qtySold: number;
-  unitCost: string;
-  salePrice: string;
-  profit: string;
-  isLoss: boolean;
-  date: string;
-  supplierUsername?: string;
-  clientName?: string | null;
-  clientPhone?: string | null;
-  receiptId?: string | null;
-  actor?: { id: string; username: string } | null;
-  /** Set once the sale has been rejected as a mistake — it stays in history. */
-  rejectedAt?: string | null;
-  rejectionReason?: string | null;
-  rejectedBy?: { id: string; username: string } | null;
-}
-
 interface TopProductRow {
   productName: string;
   totalQtySold: string;
@@ -67,68 +45,61 @@ interface TopProductRow {
   totalProfit: string;
 }
 
-function SaleCard({
+function ReceiptCard({
   item,
-  onReprint,
+  onOpen,
   onReject,
 }: {
-  item: SaleRow;
-  onReprint: (row: SaleRow) => void;
-  /** Omitted on the rejected list — a rejected sale cannot be rejected again. */
-  onReject?: (row: SaleRow) => void;
+  item: ReceiptSummary;
+  onOpen: (r: ReceiptSummary) => void;
+  /** Omitted on the rejected list — those lines are already voided. */
+  onReject?: (r: ReceiptSummary) => void;
 }) {
   const t = useT();
   const formatCurrency = useFormatCurrency();
   const profitNum = parseFloat(item.profit);
-  const isRejected = !!item.rejectedAt;
+  const isRejected = !!item.rejectedAt && !onReject;
   return (
     <Pressable
-      onPress={() => onReprint(item)}
-      onLongPress={onReject && !isRejected ? () => onReject(item) : undefined}
+      onPress={() => onOpen(item)}
+      onLongPress={onReject ? () => onReject(item) : undefined}
       className={`bg-card border rounded-3xl p-4 mb-3 ${isRejected ? 'border-danger/50' : 'border-border'}`}
       style={({ pressed }) => ({ boxShadow: CARD_SHADOW, opacity: pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.985 : 1 }] })}
     >
       <View className="flex-row justify-between items-start mb-3">
         <View className="flex-1 mr-2">
-          <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">{formatDate(item.date)}</Text>
-          <Text className={`font-semibold text-[17px] ${isRejected ? 'text-muted line-through' : 'text-text'}`} numberOfLines={1}>
-            {item.productName.charAt(0).toUpperCase() + item.productName.slice(1)}
-            {item.variantLabel ? ` · ${item.variantLabel}` : ''}
+          <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">
+            {formatDate(item.date)}
+            {item.actor ? ` · ${personHandle(item.actor, t.common.formerEmployee)}` : ''}
           </Text>
+          <Text className={`font-semibold text-[17px] ${isRejected ? 'text-muted line-through' : 'text-text'}`} numberOfLines={1}>
+            {t.sales.receiptNo} {item.receiptId}
+          </Text>
+          {item.products ? (
+            <Text className="text-muted text-xs mt-0.5 capitalize" numberOfLines={1}>{item.products}</Text>
+          ) : null}
         </View>
         <Badge
-          label={item.isLoss ? t.sales.loss(formatCurrency(Math.abs(profitNum).toFixed(4))) : `+${formatCurrency(item.profit)}`}
-          variant={item.isLoss ? 'loss' : 'profit'}
+          label={profitNum < 0 ? t.sales.loss(formatCurrency(Math.abs(profitNum).toFixed(4))) : `+${formatCurrency(item.profit)}`}
+          variant={profitNum < 0 ? 'loss' : 'profit'}
         />
       </View>
-      {/* A ledger line: quantity, cost, price */}
       <View className="flex-row bg-surface rounded-2xl px-3 py-2.5">
         <View className="flex-1">
           <Text className="font-mono text-[9px] uppercase tracking-widest text-muted">{t.sales.qty}</Text>
-          <Text className="font-mono-bold text-text text-[13px] mt-0.5">×{item.qtySold}</Text>
-        </View>
-        <View className="flex-1">
-          <Text className="font-mono text-[9px] uppercase tracking-widest text-muted">{t.sales.unitCost}</Text>
-          <Text className="font-mono text-text text-[13px] mt-0.5" numberOfLines={1}>{formatCurrency(item.unitCost)}</Text>
+          <Text className="font-mono-bold text-text text-[13px] mt-0.5">{t.sales.productsCount(item.lines)}</Text>
         </View>
         <View className="flex-1 items-end">
-          <Text className="font-mono text-[9px] uppercase tracking-widest text-muted">{t.sales.salePrice}</Text>
-          <Text className="font-mono-bold text-text text-[13px] mt-0.5" numberOfLines={1}>{formatCurrency(item.salePrice)}</Text>
+          <Text className="font-mono text-[9px] uppercase tracking-widest text-muted">{t.sales.totalPaid}</Text>
+          <Text className="font-mono-bold text-text text-[13px] mt-0.5" numberOfLines={1}>{formatCurrency(item.total)}</Text>
         </View>
       </View>
-      {item.source === 'SUPPLIER' && item.supplierUsername && (
-        <Text className="text-muted text-xs mt-2">{t.sales.via(item.supplierUsername)}</Text>
-      )}
       {(item.clientName || item.clientPhone) && (
         <View className="mt-2 pt-2 border-t border-border flex-row items-center gap-2 flex-wrap">
           <Icon name="user" size={12} tone="muted" />
           <Text className="text-muted text-xs">{t.sales.clientLabel}:</Text>
-          {item.clientName && (
-            <Text className="text-text text-xs font-medium">{item.clientName}</Text>
-          )}
-          {item.clientPhone && (
-            <Text className="text-muted text-xs">{item.clientPhone}</Text>
-          )}
+          {item.clientName && <Text className="text-text text-xs font-medium">{item.clientName}</Text>}
+          {item.clientPhone && <Text className="text-muted text-xs">{item.clientPhone}</Text>}
         </View>
       )}
       {isRejected ? (
@@ -141,14 +112,15 @@ function SaleCard({
               {item.rejectedBy ? ` ${t.sales.rejectedBy(personHandle(item.rejectedBy, t.common.formerEmployee))}` : ''}
             </Text>
           </View>
-          {item.rejectionReason ? (
-            <Text className="text-muted text-xs mt-0.5 italic">“{item.rejectionReason}”</Text>
-          ) : null}
+          {item.rejectionReason ? <Text className="text-muted text-xs mt-0.5 italic">“{item.rejectionReason}”</Text> : null}
         </View>
       ) : (
-        <View className="flex-row items-center gap-1.5 mt-3">
-          <Icon name="printer" size={12} tone="muted" />
-          <Text className="text-muted text-[11px]">{onReject ? t.sales.tapToReprintHold : t.sales.tapToReprint}</Text>
+        <View className="flex-row items-center gap-1.5 mt-3 flex-wrap">
+          {item.voidedLines > 0 && (
+            <Text className="text-danger text-[11px] mr-2">{t.sales.voidedLines(item.voidedLines)}</Text>
+          )}
+          <Icon name="file-text" size={12} tone="muted" />
+          <Text className="text-muted text-[11px]">{t.sales.tapReceiptHold}</Text>
         </View>
       )}
     </Pressable>
@@ -156,37 +128,49 @@ function SaleCard({
 }
 
 /**
- * A sale still sitting in the offline queue. Shown at the top of the history so
- * a mistake made offline can be corrected before it ever reaches the server —
- * it is the only place these rows are visible one by one.
+ * Sales of one receipt still sitting in the offline queue. Shown at the top of
+ * the history so a mistake made offline can be corrected before it reaches the
+ * server — hold a product to reject it.
  */
-function PendingSaleCard({
-  productName,
-  qtySold,
-  onReject,
+function PendingReceiptCard({
+  receiptId,
+  lines,
+  onReprint,
+  onRejectLine,
 }: {
-  productName: string;
-  qtySold: number;
-  onReject: () => void;
+  receiptId: string | null;
+  lines: { id: string; label: string; qtySold: number }[];
+  /** Print it again from the queue — no connection needed. */
+  onReprint: () => void;
+  onRejectLine: (id: string) => void;
 }) {
   const t = useT();
   return (
     <Pressable
-      onLongPress={onReject}
+      onPress={onReprint}
       className="bg-warning-light border border-warning/40 rounded-3xl p-4 mb-3"
-      style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.88 : 1 })}
     >
-      <View className="flex-row justify-between items-start">
+      <View className="flex-row justify-between items-start mb-2">
         <Text className="text-text font-semibold text-base flex-1 mr-2" numberOfLines={1}>
-          {productName.charAt(0).toUpperCase() + productName.slice(1)}
+          {receiptId ? `${t.sales.receiptNo} ${receiptId}` : t.sales.pendingSection}
         </Text>
         <View className="flex-row items-center gap-1">
           <Icon name="clock" size={12} tone="warning" />
           <Text className="text-warning font-mono text-[10px] uppercase tracking-wider">{t.sales.pendingSyncBadge}</Text>
         </View>
       </View>
-      <Text className="text-muted text-sm mt-1">{t.sales.qty} {qtySold}</Text>
-      <Text className="text-warning text-[11px] mt-2 opacity-80">{t.sales.tapToReprintHold}</Text>
+      {lines.map((l) => (
+        <Pressable key={l.id} onPress={onReprint} onLongPress={() => onRejectLine(l.id)} className="py-1">
+          <Text className="text-text text-sm capitalize">
+            {l.label} <Text className="text-muted">×{l.qtySold}</Text>
+          </Text>
+        </Pressable>
+      ))}
+      <View className="flex-row items-center gap-1.5 mt-1">
+        <Icon name="printer" size={12} tone="warning" />
+        <Text className="text-warning text-[11px] opacity-80">{t.sales.tapPendingReprint}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -232,7 +216,10 @@ export default function SalesScreen() {
   const [topPeriod, setTopPeriod] = useState<TopPeriod>('month');
   const [rankBy, setRankBy] = useState<RankBy>('profit');
   const [clientQuery, setClientQuery] = useState('');
-  const [reprintSource, setReprintSource] = useState<SaleRow | null>(null);
+  const [reprintSource, setReprintSource] = useState<ReceiptLine | null>(null);
+  const [openReceipt, setOpenReceipt] = useState<ReceiptSummary | null>(null);
+  const [pendingReprint, setPendingReprint] = useState<PendingReprint | null>(null);
+  const qc = useQueryClient();
   const [rejectTarget, setRejectTarget] = useState<RejectTarget | null>(null);
   // Sales made offline that have not synced yet — listed above the history so
   // they can be corrected before they reach the server. Ones already rejected
@@ -241,7 +228,7 @@ export default function SalesScreen() {
     (p) => !p.rejectedOffline,
   );
 
-  const rejectServerSale = (row: SaleRow): void =>
+  const rejectLine = (row: ReceiptLine): void =>
     setRejectTarget({
       kind: 'server',
       id: row.id,
@@ -251,6 +238,31 @@ export default function SalesScreen() {
       qtySold: row.qtySold,
       profitUsd: row.profit,
     });
+
+  /** Reject a whole receipt: needs its lines (cached from an earlier open, or fetched). */
+  const rejectWholeReceipt = async (r: ReceiptSummary, known?: ReceiptLine[]): Promise<void> => {
+    let lines = known ?? qc.getQueryData<ReceiptLine[]>(QK.salesReceipt(r.receiptId));
+    if (!lines) {
+      try {
+        lines = await qc.fetchQuery({
+          queryKey: QK.salesReceipt(r.receiptId),
+          queryFn: () => salesApi.receipt(r.receiptId) as Promise<ReceiptLine[]>,
+        });
+      } catch {
+        showAlert(t.sales.rejectReceiptTitle, t.sales.rejectReceiptOffline);
+        return;
+      }
+    }
+    const live = (lines ?? []).filter((l) => !l.rejectedAt);
+    if (!live.length) return;
+    setRejectTarget({
+      kind: 'receipt',
+      id: r.receiptId,
+      productName: '',
+      qtySold: live.reduce((n, l) => n + l.qtySold, 0),
+      lines: live.map((l) => ({ id: l.id, productName: l.productName, variantId: l.variantId, qtySold: l.qtySold, profit: l.profit })),
+    });
+  };
 
   const historyPeriodOptions: { label: string; value: HistoryPeriod }[] = [
     { label: t.sales.period7d, value: '7d' },
@@ -280,24 +292,24 @@ export default function SalesScreen() {
   // History and rejected sales scroll page by page. Loaded pages persist with
   // the rest of the cache, so the list is readable offline as far as it was
   // scrolled, and opens instantly on the next launch while it refreshes behind.
-  const historyFilters = { period: historyPeriod, ...(trimmedQuery ? { clientQuery: trimmedQuery } : {}) };
-  const history = usePagedList<SaleRow>({
-    queryKey: QK.salesHistoryPages(historyFilters),
+  const historyFilters = { period: historyPeriod, ...(trimmedQuery ? { q: trimmedQuery } : {}) };
+  const history = usePagedList<ReceiptSummary>({
+    queryKey: QK.salesReceiptPages(historyFilters),
     fetchPage: async (page) =>
-      fromDataTotal<SaleRow>(await salesApi.list({ ...historyFilters, page, limit: MOBILE_PAGE_SIZE })),
+      fromDataTotal<ReceiptSummary>(await salesApi.receipts({ ...historyFilters, page, limit: MOBILE_PAGE_SIZE })),
     enabled: view === 'history',
-    getId: (r) => r.id,
+    getId: (r) => r.receiptId,
     // A period/search change keeps the current rows up until the new ones land.
     keepPrevious: true,
   });
-  const rejected = usePagedList<SaleRow>({
-    queryKey: QK.salesHistoryPages({ period: historyPeriod, status: 'rejected' }),
+  const rejected = usePagedList<ReceiptSummary>({
+    queryKey: QK.salesReceiptPages({ period: historyPeriod, status: 'rejected' }),
     fetchPage: async (page) =>
-      fromDataTotal<SaleRow>(
-        await salesApi.list({ period: historyPeriod, status: 'rejected', page, limit: MOBILE_PAGE_SIZE }),
+      fromDataTotal<ReceiptSummary>(
+        await salesApi.receipts({ period: historyPeriod, status: 'rejected', page, limit: MOBILE_PAGE_SIZE }),
       ),
     enabled: view === 'rejected',
-    getId: (r) => r.id,
+    getId: (r) => r.receiptId,
     keepPrevious: true,
   });
   const salesLoading = history.isInitialLoading;
@@ -329,7 +341,24 @@ export default function SalesScreen() {
     : sales.reduce((s, x) => s + parseFloat(x.profit), 0);
   const totalRevenue = apiTotals
     ? parseFloat(apiTotals.revenue)
-    : sales.reduce((s, x) => s + parseFloat(x.salePrice) * Number(x.qtySold), 0);
+    : sales.reduce((s, x) => s + parseFloat(x.total), 0);
+
+  // Offline sales grouped by the receipt they were rung up on.
+  const pendingReceipts = Object.values(
+    pendingSales.reduce<Record<string, { receiptId: string | null; lines: { id: string; label: string; qtySold: number }[] }>>(
+      (acc, p) => {
+        const key = p.receiptId ?? p.id;
+        acc[key] ??= { receiptId: p.receiptId ?? null, lines: [] };
+        acc[key].lines.push({
+          id: p.id,
+          label: p.variantLabel ? `${p.productName} · ${p.variantLabel}` : p.productName,
+          qtySold: p.qtySold,
+        });
+        return acc;
+      },
+      {},
+    ),
+  );
 
   return (
     <View className="flex-1 bg-background">
@@ -410,7 +439,7 @@ export default function SalesScreen() {
           <TextInput
             value={clientQuery}
             onChangeText={setClientQuery}
-            placeholder={t.sales.searchClientPlaceholder}
+            placeholder={t.sales.searchReceipts}
             placeholderTextColor={brand.mutedSubtle}
             className="flex-1 px-3 py-2.5 text-text text-sm"
           />
@@ -440,9 +469,9 @@ export default function SalesScreen() {
       {view === 'history' ? (
         <FlatList
           data={sales}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item.receiptId}
           renderItem={({ item }) => (
-            <SaleCard item={item} onReprint={setReprintSource} onReject={rejectServerSale} />
+            <ReceiptCard item={item} onOpen={setOpenReceipt} onReject={(r) => void rejectWholeReceipt(r)} />
           )}
           contentContainerClassName="px-5 pb-8"
           refreshControl={<PullRefreshControl onRefresh={refetch} tintColor={brand.primary} />}
@@ -463,20 +492,24 @@ export default function SalesScreen() {
                   <Text className="text-muted text-xs font-semibold mb-2 uppercase">
                     {t.sales.pendingSection}
                   </Text>
-                  {pendingSales.map((p) => (
-                    <PendingSaleCard
-                      key={p.id}
-                      productName={p.variantLabel ? `${p.productName} · ${p.variantLabel}` : p.productName}
-                      qtySold={p.qtySold}
-                      onReject={() =>
-                        setRejectTarget({
-                          kind: 'pending',
-                          id: p.id,
-                          productName: p.productName,
-                          variantLabel: p.variantLabel,
-                          qtySold: p.qtySold,
-                        })
-                      }
+                  {pendingReceipts.map((g) => (
+                    <PendingReceiptCard
+                      key={g.receiptId ?? g.lines[0].id}
+                      receiptId={g.receiptId}
+                      lines={g.lines}
+                      onReprint={() => setPendingReprint({ receiptId: g.receiptId, ids: g.lines.map((l) => l.id) })}
+                      onRejectLine={(id) => {
+                        const p = pendingSales.find((x) => x.id === id);
+                        if (p) {
+                          setRejectTarget({
+                            kind: 'pending',
+                            id: p.id,
+                            productName: p.productName,
+                            variantLabel: p.variantLabel,
+                            qtySold: p.qtySold,
+                          });
+                        }
+                      }}
                     />
                   ))}
                 </View>
@@ -495,9 +528,9 @@ export default function SalesScreen() {
       ) : view === 'rejected' ? (
         <FlatList
           data={rejectedSales}
-          keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item.receiptId}
           // No onReject: these are already rejected, and the stock is back.
-          renderItem={({ item }) => <SaleCard item={item} onReprint={setReprintSource} />}
+          renderItem={({ item }) => <ReceiptCard item={item} onOpen={setOpenReceipt} />}
           contentContainerClassName="px-5 pb-8"
           refreshControl={<PullRefreshControl onRefresh={refetch} tintColor={brand.primary} />}
           onEndReached={rejected.loadMore}
@@ -537,7 +570,39 @@ export default function SalesScreen() {
         />
       )}
 
-      <ReprintReceiptModal source={reprintSource} onClose={() => setReprintSource(null)} />
+      <ReceiptDetailSheet
+        receipt={openReceipt}
+        onClose={() => setOpenReceipt(null)}
+        // Close the sheet first: a dialog can't present over a page sheet on iOS.
+        onReprint={(line) => {
+          setOpenReceipt(null);
+          setReprintSource(line);
+        }}
+        onRejectLine={
+          view === 'rejected'
+            ? undefined
+            : (line) => {
+                setOpenReceipt(null);
+                rejectLine(line);
+              }
+        }
+        onRejectReceipt={
+          view === 'rejected'
+            ? undefined
+            : (r, lines) => {
+                setOpenReceipt(null);
+                void rejectWholeReceipt(r, lines);
+              }
+        }
+      />
+      <ReprintReceiptModal
+        source={reprintSource}
+        pending={pendingReprint}
+        onClose={() => {
+          setReprintSource(null);
+          setPendingReprint(null);
+        }}
+      />
       <RejectSaleModal target={rejectTarget} onClose={() => setRejectTarget(null)} />
     </View>
   );

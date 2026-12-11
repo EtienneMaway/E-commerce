@@ -9,6 +9,7 @@ import { getErrorMessage } from '../../lib/utils';
 import { useFormatCurrency } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
 import { Button } from '../ui/Button';
+import { MarginNote } from '../ui/MarginNote';
 
 interface EditableEntry {
   id: string;
@@ -139,7 +140,6 @@ export function EditProductSellingPriceDialog({
   const productLabel = productName.charAt(0).toUpperCase() + productName.slice(1);
   const parsedUnit = parseFloat(unitPrice);
   const parsedCost = parseFloat(unitCost);
-  const belowCost = parsedUnit > 0 && parsedCost > 0 && parsedUnit <= parsedCost;
 
   return (
     <div
@@ -256,11 +256,7 @@ export function EditProductSellingPriceDialog({
                 placeholder="0.00"
                 className="input"
               />
-              {belowCost && (
-                <p className="text-xs mt-1" style={{ color: 'var(--warning)' }}>
-                  ⚠️ {t.inventory.editBelowCostWarning(formatCurrency(parsedCost.toFixed(4)))}
-                </p>
-              )}
+              <MarginNote sell={parsedUnit} cost={parsedCost} remembered />
             </div>
 
             {error && (

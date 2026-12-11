@@ -79,16 +79,18 @@ export class ProductGroupsService {
     private readonly stockMovements: StockMovementsService,
   ) {}
 
-  /** The carton must sell for more than it costs. */
+  /**
+   * Carton prices only need to be positive. A selling price at or below the
+   * buying price is allowed — the apps warn (amber / red) and the sale-time
+   * guard asks to confirm a loss, because a loss is sometimes agreed.
+   */
   private assertCartonPricing(
     sellingPrice: string | null | undefined,
     buyingPrice: string | null | undefined,
   ): void {
-    if (sellingPrice != null && buyingPrice != null) {
-      if (new Decimal(sellingPrice).lte(new Decimal(buyingPrice))) {
-        throw new BadRequestException(
-          'Carton selling price must be higher than the carton buying price',
-        );
+    for (const [label, v] of [['selling', sellingPrice], ['buying', buyingPrice]] as const) {
+      if (v != null && new Decimal(v).lte(0)) {
+        throw new BadRequestException(`Carton ${label} price must be greater than zero`);
       }
     }
   }

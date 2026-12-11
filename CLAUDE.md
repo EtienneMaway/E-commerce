@@ -310,6 +310,10 @@ The withdrawal and expense caps use this. Withdrawals are capped by `availableBu
 - **Responsive web FC**: on viewports below Tailwind's `sm` breakpoint (640px), FC display drops to 0dp automatically (FC cards stay readable on phones). USD keeps 4dp at every size. The hook is `apps/dashboard/hooks/use-is-small-screen.ts`.
 - **Mobile**: `useFormatCurrency()` in `apps/mobile/lib/currency.ts` defaults to **0dp FC** (no sub-unit physically exists). USD via `formatCurrency` in `lib/utils.ts` keeps 4dp.
 - **Print receipts** (`PrintDialog`): FC always prints as whole numbers (`dp = 0`); USD keeps 4dp. Mobile receipts already rounded FC to whole numbers (`apps/mobile/lib/receipt.ts`).
+- **Customer sale receipts vs report slips** (2026-12-11):
+  - **Sale receipts** print only what was bought: `N ctn × price` and/or `N pcs × price`. The carton price is piece price × carton size, so the lines add up to the total. They use `itemBlock`/`saleLines` in mobile `lib/receipt.ts` and dashboard `lib/thermal-receipt.ts`, and `saleBlocksHtml` for the dashboard sales-page print.
+  - **Report slips** (handover, given, received goods, consignment/external prints) keep the full detail: ctn + pcs (total pcs), carton price, piece price. They use `productBlock` / `productBlocksHtml`.
+  - The dashboard sales-history reprint derives cartons from the quantity, because a sale doesn't store how it was entered.
 - All `Intl.NumberFormat` for FC uses the `fr-CD` locale (thin-space thousand separators).
 
 ## Key endpoints worth knowing
@@ -324,6 +328,20 @@ Inventory and pricing endpoints frequently touched:
 - `GET /consignments/last-prices?debtorUserId=` — last price each product (and size) was given to one recipient (mini or debtor) at, read from the give history (newest give, any status; this branch, or every branch under All branches). `SendConsignmentDialog` starts each row there (first give: the selling price; whole-carton rows rebuild the carton price from each size's last price) and hides the price editors behind a "Change price" toggle. Dashboard only — mobile has no give form.
 - **Pending outgoing** (dashboard `/pending-out`, sidebar under Stock & Sales): every batch held in escrow — pending gives (`GET /consignments/outgoing?status=PENDING`) and branch sends in transit — with per-product lines, totals and Cancel. `GET /inventory/products` returns `pendingOut` (pieces held) per product; the Inventory list shows it as a chip.
 - `GET /dashboard/alerts` — homepage alert feed. Alert types: `overdue_debtor`, `low_stock`, `pending_consignment`, `inverted_exchange_rates`, `amended_sale`, `incoming_branch_transfer`, `pending_branch_payment`.
+
+## Remembered selling prices
+
+Every selling-price edit, by the owner, a branch, a custodian, a mini or a merchant given goods, **moves all unsold stock of that product on the same books** and is **remembered** for the next arrival. Sales already made keep their price.
+- **Own stock (PERSONAL/SUPPLIER):** remembered as the branch standard price. That is `product_prices` for a simple product and the size's `selling_price` for a sized one. Branch receipts already land at it. The pricing page and size edits move unsold stock too.
+- **Given goods (CONSIGNED_IN):** remembered per person in `remembered_selling_prices` (migration 048). The key is `''` for a piece, `v:<variantId>` for a size and `g:<groupId>` for a mini's carton price, using the giver's ids. A give lands at it (`landingPrices`), else at the agreed price.
+- Helpers live in `apps/api/src/inventory/remembered-prices.ts`.
+- **Only the owner goes below cost** (changed 2026-12-11). Below the buying/agreed price, the owner can both **sell** (after the red price-guard confirm) and **set a price** (with a red warning). Anyone else (mini, full employee, custodian) is refused by the API (`Only the owner can sell/price below the buying or agreed price (X).`), with no override, offline included. **At exactly** cost:
+  - minis sell with no prompt
+  - full employees still get the price-guard confirm
+  - everyone sees the amber note
+  A merchant given goods is the owner of their own business, so the rule doesn't restrict them.
+- **Remembered vs new agreed price:** an owner keeps their remembered price even when the new agreed/buying price is higher. A non-owner (mini) whose remembered price is below the new agreed price starts at the agreed price instead (`landingPrices(..., { floorAtAgreed })`). A mini's carton price is floored at `cartonCostOf` their held sizes. The owner's sized-product carton price may sit at or below cost; only > 0 is enforced.
+- **Warnings:** amber at break-even, red below it, from `lib/price-margin.ts` (an identical copy in each app; change both). The owner's red shows the loss per piece; everyone else's says "not allowed", and the save/sale button is disabled. On the dashboard that's `components/ui/MarginNote.tsx`.
 
 ## Branch transfers (same business, branch A → branch B)
 
@@ -345,6 +363,23 @@ See `BRANCH_TRANSFER_PLAN.md`. Only the owner or the branch's OPEN custodian may
 - **Mobile infinite lists**: `apps/mobile/lib/paged-list.ts` (`usePagedList`, `MOBILE_PAGE_SIZE` 20) on sales history/rejected, Received consignments and branch transfers, with `components/ui/ListFooter.tsx`. Loaded pages persist with the AsyncStorage cache (readable offline as far as scrolled); spinners only on `isInitialLoading` (nothing cached), background refreshes stay silent. Infinite queries need their OWN keys (`QK.salesHistoryPages`, `consignmentsHistoryPages`, `branchTransferPages`) under the existing prefixes — never reuse a key an older build persisted with a different shape. `/sales?page=1` also returns `totals` (whole-filter revenue/profit) so totals don't depend on rows loaded. `hooks/use-offline-warmup.ts` pre-fetches the first page of the main lists while online (keys/params must match the screens' defaults).
 - Query-key factories with an optional filter use `filters ?? {}`: `QK.x()` must match every filtered variant when invalidating (`['a', undefined]` matches nothing).
 - Migration `1000000000043-AddListAndScopeIndexes` adds `(org_id, <date> DESC)` indexes for "All branches" and `(shop_id, <date> DESC)` for single-branch lists.
+
+## Sales are listed by receipt (2026-12-11)
+
+- **Receipt number:** every sale row of one checkout shares `receipt_id`, in the form `XXXX-XXXX`. It is random, with no 0/O/1/I/L. The phone makes it (`generateReceiptId`); the API makes one if a request has none (`common/receipt-number.ts`). Migration 049 gave every old sale without one its own number; old numbers stay as printed. The number prints on every sale receipt.
+- **`GET /sales/receipts`:** one row per receipt, with number, products, client, seller, line/piece counts, total paid, profit and voided-line count. Same filters as `GET /sales`. `q` (or the older `clientQuery`/`productName`) selects whole receipts by product, client name/phone or receipt number. Page 1 also returns totals.
+- **`GET /sales/receipts/:id`:** every line, live and voided, for the receipt popup.
+- **`POST /sales/receipts/:id/reject`:** voids the whole receipt in **one transaction**, all or nothing. It uses the same rules as a single-line reject and skips lines already voided, so a replay is safe.
+  - All lines share one `rejected_at`, so the activity log shows it as one `SALE_REJECTED` entry (single-line rejections are listed too).
+  - Offline, the phone queues each line with `receiptId` (so the shelf and expense limit adjust) and sync replays the receipt endpoint.
+- **Sales lists:**
+  - **Mobile:** `ReceiptCard` + `components/sales/ReceiptDetailSheet`. Tap opens the sheet; long-press rejects the whole receipt; in the sheet, hold a product to reject only that one.
+  - **Dashboard:** receipt table + `components/sales/ReceiptDetailDialog`. Click a row to open it; ⛔ rejects the whole receipt.
+  - `GET /sales` (per sale) stays for older app builds.
+- **Reprint without a connection (mobile):**
+  - A pending (unsynced) receipt card reprints from the offline queue on tap (`lib/offline-receipt.ts`: a mini's FC price, carton sales as cartons, offline-rejected lines left out).
+  - A synced receipt reprints offline from the copy saved when it was last opened.
+  - A half-synced receipt combines both. With nothing saved, the reprint screen says to connect once.
 
 ## Consignment Status Lifecycle
 
