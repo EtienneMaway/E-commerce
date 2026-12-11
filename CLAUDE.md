@@ -358,6 +358,16 @@ Every selling-price edit, by the owner, a branch, a custodian, a mini or a merch
 - **Where it shows:** the discount appears **once**, as a total ("Discount − X"), on the give print, the mini's received-goods slip (HTML + ESC/POS), transfer details and the pending outgoing page.
 - **Shared helper:** client preview and recorded-discount math live in `lib/give-discount.ts`, an identical copy in each app; change both.
 
+## Mini profits drawer (2026-12-11)
+
+- **What goes in:** a mini hands over the agreed value **and** their profit after their expenses. That profit goes into its own drawer.
+  - It is stamped as `mini_settlements.profit_handed_fc` at approval: Σ sold-line `profitFc` − claimed expenses, never below 0. Every approved handover counts. Migration 052 backfilled them from day one (sold-lines snapshot, else the cycle's live sales at their locked rate). An older SOLD-basis handover deducts no expenses, because the business paid them then.
+  - It is NOT business cash: `availableBusinessCash`, the expense caps and the profit figures are unchanged.
+- **Taking money out:** withdrawn separately (`mini_profit_withdrawals`), FC or USD. The drawer's dollars (listing and USD withdrawals) use the **Current Market Rate** (`sellingRate`), falling back to the System Selling Rate only when no market rate is set; the page shows which rate it used. The page can filter to one mini (by username) to show exactly what they brought in.
+- **API:** `GET /mini-profits` (collected / withdrawn / balance, per mini + per handover) and `POST /mini-profits/withdraw`. Both are owner only and refuse overdrawing.
+- **Dashboard:** `/mini-profits`, under Withdrawals.
+- **Mobile:** the handover screen shows "Profit to hand over" and "Hand over in all". Commission pay is unchanged.
+
 ## Branch transfers (same business, branch A → branch B)
 
 See `BRANCH_TRANSFER_PLAN.md`. Only the owner or the branch's OPEN custodian may send, receive, reject, cancel, pay or confirm. Guard: `@RequiresService('custody.manage', 'custody.hold')`, and the service re-checks that the custody is at *this* branch.

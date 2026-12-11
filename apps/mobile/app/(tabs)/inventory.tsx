@@ -159,9 +159,11 @@ function ProductCard({
           </View>
         </View>
       ) : (
-        <View className="flex-row justify-between items-end mt-2">
+        // Wraps: a long stock line ("3 ctn · 0 dz · 5 pcs (101 pcs total)")
+        // pushes cost · sell onto its own line instead of off the screen.
+        <View className="flex-row flex-wrap justify-between items-end mt-2 gap-y-2">
           {/* Available breakdown */}
-          <View>
+          <View className="flex-shrink mr-3">
             <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">{t.inventory.available}</Text>
             <Text
               className={`font-mono-bold text-base ${
@@ -187,7 +189,7 @@ function ProductCard({
           </View>
 
           {/* Cost · sell + source chips */}
-          <View className="items-end">
+          <View className="items-end ml-auto">
             <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">{t.inventory.costSell}</Text>
             <Text className="font-mono text-text text-[13px]">
               {money(item.latestUnitCost)} · {money(item.latestSellingPrice)}

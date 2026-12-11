@@ -46,6 +46,7 @@ import {
   BranchBalance,
   BranchGivenPrice,
   RememberedSellingPrice,
+  MiniProfitWithdrawal,
   BranchPayment,
   ConsignmentLotDraw,
 } from './entities';
@@ -61,6 +62,7 @@ import { ExternalContactsModule } from './external-contacts/external-contacts.mo
 import { StockMovementsModule } from './stock-movements/stock-movements.module';
 import { ExpensesModule } from './expenses/expenses.module';
 import { WithdrawalsModule } from './withdrawals/withdrawals.module';
+import { MiniProfitsModule } from './mini-profits/mini-profits.module';
 import { EmploymentsModule } from './employments/employments.module';
 import { EmployeeRolesModule } from './employee-roles/employee-roles.module';
 import { SalaryPaymentsModule } from './salary-payments/salary-payments.module';
@@ -130,6 +132,7 @@ import { CustodyAccessModule } from './common/services/custody-access.module';
           BranchBalance,
           BranchGivenPrice,
           RememberedSellingPrice,
+          MiniProfitWithdrawal,
           BranchPayment,
           ConsignmentLotDraw,
         ],
@@ -159,6 +162,7 @@ import { CustodyAccessModule } from './common/services/custody-access.module';
     StockMovementsModule,
     ExpensesModule,
     WithdrawalsModule,
+    MiniProfitsModule,
     EmploymentsModule,
     EmployeeRolesModule,
     SalaryPaymentsModule,

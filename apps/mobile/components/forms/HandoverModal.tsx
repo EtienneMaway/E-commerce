@@ -174,11 +174,11 @@ export function HandoverModal({ visible, onClose }: Props) {
                   className="bg-card border border-border rounded-xl px-4 py-3 mb-2"
                 >
                   <View className="flex-row justify-between items-center">
-                    <Text className="text-text font-semibold capitalize">
+                    <Text className="text-text font-semibold capitalize flex-1 mr-2">
                       {s.productName}
                       {s.variantLabel ? ` · ${s.variantLabel}` : ''}
                     </Text>
-                    <Text className="text-muted text-xs">
+                    <Text className="text-muted text-xs text-right flex-shrink">
                       {formatBreakdown(breakdownQuantity(s.qtySold, s.piecesPerCarton))}
                     </Text>
                   </View>
@@ -236,6 +236,13 @@ export function HandoverModal({ visible, onClose }: Props) {
                   <Text className="font-bold text-lg" style={{ color: profitKeptFc >= 0 ? brand.success : brand.danger }}>
                     {formatFcValue(profitKeptFc)}
                   </Text>
+                </View>
+              )}
+              {/* The profit is handed over too, into the employer's mini-profits drawer. */}
+              {expensesFromProfit && (
+                <View className="flex-row justify-between mt-2 pt-2 border-t border-success/20">
+                  <Text className="text-text font-bold">{t.miniEmployee.handoverAllCash}</Text>
+                  <Text className="font-bold text-xl text-text">{formatFcValue(netFc + Math.max(0, profitKeptFc))}</Text>
                 </View>
               )}
             </View>
@@ -322,11 +329,11 @@ export function HandoverModal({ visible, onClose }: Props) {
                   key={l.variantId ?? l.productName}
                   className="bg-card border border-border rounded-xl px-4 py-2.5 mb-2 flex-row justify-between"
                 >
-                  <Text className="text-text text-sm capitalize">
+                  <Text className="text-text text-sm capitalize flex-1 mr-2">
                     {l.productName}
                     {l.variantLabel ? ` · ${l.variantLabel}` : ''}
                   </Text>
-                  <Text className="text-muted text-sm">
+                  <Text className="text-muted text-sm text-right flex-shrink">
                     {formatBreakdown(breakdownQuantity(l.quantity, l.piecesPerCarton))}
                   </Text>
                 </View>

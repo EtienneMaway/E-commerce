@@ -411,6 +411,24 @@ describe('MiniSettlementsService.approve', () => {
     expect(savedPayments[0].amount).toBe('480.0000');
   });
 
+  it('stamps the profit handed over for the mini profits drawer: profit made − their expenses', async () => {
+    const { service, settlement } = build(null, [], [], [EXPENSE], 'PROFIT');
+    (settlement as Record<string, unknown>).soldLines = [
+      { productName: 'rice', qtySold: 3, profitFc: '12000.0000', agreedValueFc: '0' },
+      { productName: 'oil', qtySold: 1, profitFc: '8000.0000', agreedValueFc: '0' },
+    ];
+    const approved = await service.approve(ctx, 'settle-1');
+    expect(approved.profitHandedFc).toBe('15000.0000'); // 20 000 − 5 000
+  });
+
+  it('never stamps a negative profit; an older-rule handover keeps its full profit (the business paid its expenses)', async () => {
+    const lowProfit = build(null, [], [], [EXPENSE], 'PROFIT');
+    expect((await lowProfit.service.approve(ctx, 'settle-1')).profitHandedFc).toBe('0.0000');
+    const old = build(null, [], [], [EXPENSE], 'SOLD');
+    (old.settlement as Record<string, unknown>).soldLines = [{ productName: 'rice', qtySold: 1, profitFc: '9000.0000', agreedValueFc: '0' }];
+    expect((await old.service.approve(ctx, 'settle-1')).profitHandedFc).toBe('9000.0000');
+  });
+
   it("handovers from before the change keep the old rule: expenses book as the owner's expenses", async () => {
     const { service, manager } = build(null, [], [], [EXPENSE], 'SOLD');
     await service.approve(ctx, 'settle-1');

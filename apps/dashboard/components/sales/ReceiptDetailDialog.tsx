@@ -10,6 +10,7 @@ import { useT } from '../../lib/i18n';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { ActorPill } from '../ui/ActorPill';
+import { saleRowsToReceiptLines } from '../../lib/receipt-lines';
 
 /** One sale line of a receipt, as the API returns it. */
 export interface SaleLine {
@@ -83,6 +84,18 @@ export function ReceiptDetailDialog({ receipt, viewerId, ppcFor, onClose, onPrin
   const live = lines.filter((l) => !l.rejectedAt);
   const total = live.reduce((s, l) => s + parseFloat(l.salePrice) * l.qtySold, 0);
   const profit = live.reduce((s, l) => s + parseFloat(l.profit), 0);
+  const ppc = {
+    product: (n: string) => ppcFor({ productName: n, variantLabel: null }),
+    size: (n: string, label: string) => ppcFor({ productName: n, variantLabel: label }),
+  };
+  // Like the printed receipt: a whole-carton sale is ONE line; the discount shows once.
+  const groups: { key: string; rows: SaleLine[] }[] = [];
+  for (const l of lines) {
+    const g = l.cartonSaleId ? groups.find((x) => x.key === l.cartonSaleId) : undefined;
+    if (g) g.rows.push(l);
+    else groups.push({ key: l.cartonSaleId ?? l.id, rows: [l] });
+  }
+  const discount = saleRowsToReceiptLines(live, 1, ppc).reduce((s, x) => s + (x.discountFc ?? 0), 0);
   const th = 'text-left text-[11px] font-semibold uppercase tracking-wide py-2 px-2';
 
   return (
@@ -132,15 +145,27 @@ export function ReceiptDetailDialog({ receipt, viewerId, ppcFor, onClose, onPrin
                 </tr>
               </thead>
               <tbody>
-                {lines.map((l) => {
-                  const voided = !!l.rejectedAt;
+                {groups.map((g) => {
+                  const voided = g.rows.every((r) => !!r.rejectedAt);
+                  const shown = voided ? g.rows : g.rows.filter((r) => !r.rejectedAt);
+                  const out = saleRowsToReceiptLines(shown, 1, ppc);
+                  const line = out[0];
+                  const isCarton = out.length === 1 && !!line?.cartons;
+                  const l = g.rows[0];
+                  const single = g.rows.length === 1 ? l : null;
+                  const pieces = shown.reduce((n, r) => n + r.qtySold, 0);
+                  const cost = shown.reduce((s2, r) => s2 + parseFloat(r.unitCost) * r.qtySold, 0);
+                  const before = out.reduce((s2, x) => s2 + x.totalFc + (x.discountFc ?? 0), 0);
+                  const saved = out.reduce((s2, x) => s2 + (x.discountFc ?? 0), 0);
+                  const groupProfit = shown.reduce((s2, r) => s2 + parseFloat(r.profit), 0);
+                  const per = isCarton ? line.cartons! : Math.max(1, pieces);
                   return (
-                    <tr key={l.id} style={{ borderBottom: '1px solid var(--border)', opacity: voided ? 0.55 : 1 }}>
+                    <tr key={g.key} style={{ borderBottom: '1px solid var(--border)', opacity: voided ? 0.55 : 1 }}>
                       <td className="py-2 px-2">
                         <div className="flex flex-col gap-0.5">
                           <span className="font-medium" style={{ color: 'var(--foreground)', textDecoration: voided ? 'line-through' : undefined }}>
                             {l.productName.charAt(0).toUpperCase() + l.productName.slice(1)}
-                            {l.variantLabel ? ` · ${l.variantLabel}` : ''}
+                            {!isCarton && l.variantLabel ? ` · ${l.variantLabel}` : ''}
                           </span>
                           <ActorPill
                             actor={l.actor}
@@ -155,19 +180,28 @@ export function ReceiptDetailDialog({ receipt, viewerId, ppcFor, onClose, onPrin
                           )}
                         </div>
                       </td>
-                      <td className="py-2 px-2">{formatBreakdown(breakdownQuantity(l.qtySold, ppcFor(l)))}</td>
-                      <td className="py-2 px-2">{formatCurrency(l.unitCost)}</td>
-                      <td className="py-2 px-2">{formatCurrency(l.salePrice)}</td>
-                      <td className="py-2 px-2 font-semibold">{formatCurrency((parseFloat(l.salePrice) * l.qtySold).toFixed(4))}</td>
+                      <td className="py-2 px-2">
+                        {isCarton ? `${line.cartons} ctn` : formatBreakdown(breakdownQuantity(pieces, ppcFor(l)))}
+                      </td>
+                      <td className="py-2 px-2">{formatCurrency((cost / per).toFixed(4))}</td>
+                      <td className="py-2 px-2">
+                        {formatCurrency((before / per).toFixed(4))}
+                        {saved > 0 && (
+                          <div className="text-[11px]" style={{ color: 'var(--success)' }}>
+                            {t.giveDiscount.discountLine} − {formatCurrency(saved.toFixed(4))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 px-2 font-semibold">{formatCurrency(before.toFixed(4))}</td>
                       <td className="py-2 px-2">
                         <Badge
-                          label={l.isLoss ? `-${formatCurrency(Math.abs(parseFloat(l.profit)).toFixed(4))}` : `+${formatCurrency(l.profit)}`}
-                          variant={l.isLoss ? 'loss' : 'profit'}
+                          label={groupProfit < 0 ? `-${formatCurrency(Math.abs(groupProfit).toFixed(4))}` : `+${formatCurrency(groupProfit.toFixed(4))}`}
+                          variant={groupProfit < 0 ? 'loss' : 'profit'}
                         />
                       </td>
                       <td className="py-2 px-2 text-right">
-                        {!voided && onRejectLine && (
-                          <Button variant="danger" size="sm" onClick={() => onRejectLine(l)} title={t.sales.rejectBtn}>
+                        {!voided && single && onRejectLine && (
+                          <Button variant="danger" size="sm" onClick={() => onRejectLine(single)} title={t.sales.rejectBtn}>
                             ⛔
                           </Button>
                         )}
@@ -181,7 +215,19 @@ export function ReceiptDetailDialog({ receipt, viewerId, ppcFor, onClose, onPrin
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
-          <div className="flex gap-5 text-sm">
+          <div className="flex gap-5 text-sm flex-wrap">
+            {discount > 0 && (
+              <>
+                <span>
+                  <span style={{ color: 'var(--muted)' }}>{t.sales.subtotal}: </span>
+                  <b style={{ color: 'var(--foreground)' }}>{formatCurrency((total + discount).toFixed(4))}</b>
+                </span>
+                <span>
+                  <span style={{ color: 'var(--muted)' }}>{t.giveDiscount.discountLine}: </span>
+                  <b style={{ color: 'var(--success)' }}>− {formatCurrency(discount.toFixed(4))}</b>
+                </span>
+              </>
+            )}
             <span>
               <span style={{ color: 'var(--muted)' }}>{t.sales.totalPaid}: </span>
               <b style={{ color: 'var(--foreground)' }}>{formatCurrency(total.toFixed(4))}</b>

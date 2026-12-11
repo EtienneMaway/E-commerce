@@ -70,8 +70,9 @@ function EntryCard({ entry }: { entry: InventoryEntry }) {
         <Text className="text-muted text-xs ml-2">{formatDate(entry.createdAt)}</Text>
       </View>
 
-      <View className="flex-row justify-between items-end">
-        <View>
+      {/* Wraps: a long stock line pushes cost · sell onto its own line. */}
+      <View className="flex-row flex-wrap justify-between items-end gap-y-2">
+        <View className="flex-shrink mr-3">
           <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">
             {t.productDetail.remaining} / {t.productDetail.original}
           </Text>
@@ -88,7 +89,7 @@ function EntryCard({ entry }: { entry: InventoryEntry }) {
           </Text>
         </View>
 
-        <View className="items-end">
+        <View className="items-end ml-auto">
           <Text className="font-mono text-[10px] uppercase tracking-widest text-muted mb-1">{t.inventory.costSell}</Text>
           <Text className="font-mono text-text text-[13px]">
             {formatCurrency(entry.unitCost)} · {formatCurrency(entry.sellingPrice)}

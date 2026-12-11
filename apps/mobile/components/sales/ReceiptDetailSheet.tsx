@@ -1,6 +1,7 @@
 import { ScrollView, View, Text, TouchableOpacity, ActivityIndicator, Pressable } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { salesApi, type ReceiptSummary } from '../../lib/api';
+import { salesApi, inventoryApi, type ReceiptSummary } from '../../lib/api';
+import { saleRowsToReceiptLines } from '../../lib/receipt-lines';
 import { QK } from '../../lib/query-keys';
 import { useFormatCurrency } from '../../lib/currency';
 import { formatDate } from '../../lib/utils';
@@ -29,6 +30,16 @@ export interface ReceiptLine {
   actor?: { id: string; username: string } | null;
   rejectedAt?: string | null;
   rejectionReason?: string | null;
+  /** Price before a discount (per piece; per CARTON on a carton sale). */
+  originalUnitPrice?: string | null;
+  /** Rows of one whole-carton sale share this. */
+  cartonSaleId?: string | null;
+}
+
+/** What the sheet lists: one carton sale (several size rows) or one line. */
+interface Group {
+  key: string;
+  rows: ReceiptLine[];
 }
 
 interface Props {
@@ -54,12 +65,33 @@ export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine }
     enabled: !!receipt,
     staleTime: 15_000,
   });
+  // Carton sizes, to turn a carton sale's size rows back into cartons.
+  const { data: products } = useQuery({
+    queryKey: QK.inventoryProducts,
+    queryFn: () => inventoryApi.listProducts(),
+    enabled: !!receipt,
+    staleTime: 5 * 60_000,
+  });
   if (!receipt) return null;
 
+  const ppc = {
+    product: (n: string): number | null => products?.find((p) => p.productName === n)?.piecesPerCarton ?? null,
+    size: (n: string, label: string): number | null =>
+      products?.find((p) => p.productName === n)?.variants?.find((v) => v.label === label)?.piecesPerCarton ?? null,
+  };
   const lines = data ?? [];
   const live = lines.filter((l) => !l.rejectedAt);
   const total = live.reduce((s, l) => s + parseFloat(l.salePrice) * l.qtySold, 0);
   const profit = live.reduce((s, l) => s + parseFloat(l.profit), 0);
+  // Like the printed receipt: a whole-carton sale is ONE line, and the
+  // discount shows once as a total.
+  const groups: Group[] = [];
+  for (const l of lines) {
+    const g = l.cartonSaleId ? groups.find((x) => x.key === l.cartonSaleId) : undefined;
+    if (g) g.rows.push(l);
+    else groups.push({ key: l.cartonSaleId ?? l.id, rows: [l] });
+  }
+  const discount = saleRowsToReceiptLines(live, 1, ppc).reduce((s, x) => s + (x.discountFc ?? 0), 0);
 
   return (
     <FormModal visible onRequestClose={onClose}>
@@ -92,13 +124,23 @@ export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine }
         ) : (
           <>
             <View className="mt-4">
-              {lines.map((l, i) => {
-                const voided = !!l.rejectedAt;
-                const lineTotal = (parseFloat(l.salePrice) * l.qtySold).toFixed(4);
+              {groups.map((g, i) => {
+                const voided = g.rows.every((r) => !!r.rejectedAt);
+                const shown = voided ? g.rows : g.rows.filter((r) => !r.rejectedAt);
+                // The receipt line(s) for this group: a carton sale regroups to one.
+                const out = saleRowsToReceiptLines(shown, 1, ppc);
+                const line = out[0];
+                const isCarton = out.length === 1 && !!line?.cartons;
+                const groupProfit = shown.reduce((s2, r) => s2 + parseFloat(r.profit), 0);
+                const single = g.rows.length === 1 ? g.rows[0] : null;
+                const saved = out.reduce((s2, x) => s2 + (x.discountFc ?? 0), 0);
+                const before = out.reduce((s2, x) => s2 + x.totalFc + (x.discountFc ?? 0), 0);
                 return (
                   <Pressable
-                    key={l.id}
-                    onLongPress={!voided && onRejectLine ? () => onRejectLine(l) : undefined}
+                    key={g.key}
+                    // One product: hold it to reject it. A carton sale goes as a
+                    // whole — hold the receipt in the list.
+                    onLongPress={!voided && single && onRejectLine ? () => onRejectLine(single) : undefined}
                     className="bg-card border border-border rounded-2xl px-4 py-3 mb-2"
                     style={{ opacity: voided ? 0.6 : 1 }}
                   >
@@ -107,38 +149,54 @@ export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine }
                         className={`flex-1 mr-2 font-semibold text-[15px] capitalize ${voided ? 'text-muted line-through' : 'text-text'}`}
                         numberOfLines={2}
                       >
-                        {i + 1}. {l.productName}
-                        {l.variantLabel ? ` · ${l.variantLabel}` : ''}
+                        {i + 1}. {isCarton ? g.rows[0].productName : line?.productName ?? g.rows[0].productName}
                       </Text>
                       <Text className={`font-mono-bold text-sm ${voided ? 'text-muted line-through' : 'text-text'}`}>
-                        {formatCurrency(lineTotal)}
+                        {formatCurrency(before.toFixed(4))}
                       </Text>
                     </View>
                     <View className="flex-row justify-between items-center mt-1.5">
                       <Text className="text-muted text-xs">
-                        ×{l.qtySold} · {formatCurrency(l.salePrice)}
+                        {isCarton
+                          ? `${line.cartons} ctn × ${formatCurrency(((line.totalFc + (line.discountFc ?? 0)) / line.cartons!).toFixed(4))}`
+                          : `×${shown.reduce((n, r) => n + r.qtySold, 0)} · ${formatCurrency(
+                              ((line.totalFc + (line.discountFc ?? 0)) / Math.max(1, line.qty)).toFixed(4),
+                            )}`}
+                        {saved > 0 ? `  · −${formatCurrency(saved.toFixed(4))}` : ''}
                       </Text>
                       {voided ? (
                         <Text className="text-danger font-mono text-[10px] uppercase tracking-wider">{t.sales.rejectedBadge}</Text>
                       ) : (
                         <Badge
                           label={
-                            l.isLoss
-                              ? t.sales.loss(formatCurrency(Math.abs(parseFloat(l.profit)).toFixed(4)))
-                              : `+${formatCurrency(l.profit)}`
+                            groupProfit < 0
+                              ? t.sales.loss(formatCurrency(Math.abs(groupProfit).toFixed(4)))
+                              : `+${formatCurrency(groupProfit.toFixed(4))}`
                           }
-                          variant={l.isLoss ? 'loss' : 'profit'}
+                          variant={groupProfit < 0 ? 'loss' : 'profit'}
                         />
                       )}
                     </View>
-                    {voided && l.rejectionReason ? (
-                      <Text className="text-muted text-xs mt-1 italic">“{l.rejectionReason}”</Text>
+                    {voided && g.rows[0].rejectionReason ? (
+                      <Text className="text-muted text-xs mt-1 italic">“{g.rows[0].rejectionReason}”</Text>
                     ) : null}
                   </Pressable>
                 );
               })}
             </View>
 
+            {discount > 0 && (
+              <View className="bg-surface rounded-2xl px-4 py-2.5 mt-2">
+                <View className="flex-row justify-between">
+                  <Text className="text-muted text-xs">{t.sales.subtotal}</Text>
+                  <Text className="text-text text-xs">{formatCurrency((total + discount).toFixed(4))}</Text>
+                </View>
+                <View className="flex-row justify-between mt-0.5">
+                  <Text className="text-muted text-xs">{t.giveDiscount.discountLine}</Text>
+                  <Text className="text-success text-xs font-semibold">− {formatCurrency(discount.toFixed(4))}</Text>
+                </View>
+              </View>
+            )}
             <View className="bg-surface rounded-2xl px-4 py-3 mt-2 flex-row">
               <View className="flex-1">
                 <Text className="font-mono text-[9px] uppercase tracking-widest text-muted">{t.sales.totalPaid}</Text>

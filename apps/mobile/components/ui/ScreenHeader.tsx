@@ -19,7 +19,13 @@ export function ScreenHeader({ kicker, title, subtitle, right }: Props) {
             {kicker}
           </Text>
         ) : null}
-        <Text className="font-bold text-[32px] leading-[36px] text-text" numberOfLines={1} adjustsFontSizeToFit>
+        <Text
+          className="font-bold text-[32px] leading-[36px] text-text"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          // Without a floor iOS can shrink a short title to a few pixels.
+          minimumFontScale={0.7}
+        >
           {title}
         </Text>
         {subtitle ? <Text className="text-muted text-sm mt-1">{subtitle}</Text> : null}

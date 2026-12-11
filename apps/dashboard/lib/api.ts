@@ -1851,3 +1851,37 @@ export const branchTransfersApi = {
   rejectPayment: (id: string): Promise<BranchPayment> =>
     api.patch(`/branch-transfers/payments/${id}/reject`).then((r) => r.data),
 };
+
+// ─── Mini profits drawer ─────────────────────────────────────────────────────
+
+export interface MiniProfitSummary {
+  collectedFc: string;
+  withdrawnFc: string;
+  balanceFc: string;
+  /** FC per USD used for dollars: the Current Market Rate, else the System Selling Rate. */
+  usdToFcRate: string | null;
+  rateKind: 'market' | 'system' | null;
+  minis: {
+    miniId: string;
+    name: string | null;
+    username: string;
+    totalFc: string;
+    handovers: { id: string; approvedAt: string; profitFc: string }[];
+  }[];
+  withdrawals: {
+    id: string;
+    createdAt: string;
+    amountFc: string;
+    currency: 'FC' | 'USD';
+    amount: string;
+    usdToFcRate: string | null;
+    note: string | null;
+    actor: { id: string; username: string } | null;
+  }[];
+}
+
+export const miniProfitsApi = {
+  summary: (): Promise<MiniProfitSummary> => api.get('/mini-profits').then((r) => r.data),
+  withdraw: (body: { currency: 'FC' | 'USD'; amount: string; note?: string }) =>
+    api.post('/mini-profits/withdraw', body).then((r) => r.data),
+};

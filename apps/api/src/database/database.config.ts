@@ -44,6 +44,7 @@ import {
   BranchBalance,
   BranchGivenPrice,
   RememberedSellingPrice,
+  MiniProfitWithdrawal,
   BranchPayment,
   ConsignmentLotDraw,
 } from '../entities';
@@ -96,6 +97,7 @@ export const AppDataSource = new DataSource({
     BranchBalance,
     BranchGivenPrice,
     RememberedSellingPrice,
+    MiniProfitWithdrawal,
     BranchPayment,
     ConsignmentLotDraw,
   ],
