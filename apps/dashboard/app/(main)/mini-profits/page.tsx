@@ -33,6 +33,8 @@ export default function MiniProfitsPage() {
   const [openMini, setOpenMini] = useState<string | null>(null);
   /** Show one employee's profit only ('' = everyone). */
   const [who, setWho] = useState('');
+  /** Right panel: profit per mini, or the drawer's withdrawal history. */
+  const [panel, setPanel] = useState<'minis' | 'withdrawals'>('minis');
 
   const { data, isLoading } = useQuery<MiniProfitSummary>({
     queryKey: QK_MINI_PROFITS,
@@ -118,36 +120,19 @@ export default function MiniProfitsPage() {
               </Button>
             </form>
 
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div className="px-5 py-3 text-sm font-semibold border-b" style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}>
-                {p.history}
-              </div>
-              {(data?.withdrawals ?? []).length === 0 ? (
-                <p className="px-5 py-4 text-sm" style={{ color: 'var(--muted)' }}>{p.noWithdrawals}</p>
-              ) : (
-                data!.withdrawals.map((w) => (
-                  <div key={w.id} className="px-5 py-3 border-b text-sm flex justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
-                    <div className="min-w-0">
-                      <div style={{ color: 'var(--foreground)' }}>{formatDate(w.createdAt)}</div>
-                      {w.note && <div className="text-xs truncate" style={{ color: 'var(--muted)' }}>{w.note}</div>}
-                    </div>
-                    <div className="text-right whitespace-nowrap">
-                      <div className="font-semibold" style={{ color: 'var(--danger)' }}>− {fc(w.amountFc)}</div>
-                      {w.currency === 'USD' && (
-                        <div className="text-xs" style={{ color: 'var(--muted)' }}>${Number(w.amount).toFixed(2)}</div>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
           </div>
 
           {/* Per mini, with their handovers */}
           <div className="lg:col-span-2 card" style={{ padding: 0, overflow: 'hidden' }}>
             <div className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
-              <span className="text-sm font-semibold" style={{ color: 'var(--foreground)' }}>{p.byMini}</span>
+              <div className="flex gap-1.5">
+                <Button variant="pill" active={panel === 'minis'} onClick={() => setPanel('minis')}>{p.byMini}</Button>
+                <Button variant="pill" active={panel === 'withdrawals'} onClick={() => setPanel('withdrawals')}>
+                  {p.history} ({data?.withdrawals.length ?? 0})
+                </Button>
+              </div>
               {/* Filter by employee username */}
+              {panel === 'minis' && (
               <select
                 className="input"
                 style={{ width: 'auto', minWidth: 200 }}
@@ -165,7 +150,49 @@ export default function MiniProfitsPage() {
                   </option>
                 ))}
               </select>
+              )}
             </div>
+            {panel === 'withdrawals' ? (
+              (data?.withdrawals ?? []).length === 0 ? (
+                <p className="px-5 py-4 text-sm" style={{ color: 'var(--muted)' }}>{p.noWithdrawals}</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr style={{ color: 'var(--muted)', borderBottom: '1px solid var(--border)' }}>
+                        <th className="text-left text-[11px] font-semibold uppercase tracking-wide py-2 px-5">{p.colWhen}</th>
+                        <th className="text-left text-[11px] font-semibold uppercase tracking-wide py-2 px-2">{p.colBy}</th>
+                        <th className="text-left text-[11px] font-semibold uppercase tracking-wide py-2 px-2">{p.colNote}</th>
+                        <th className="text-right text-[11px] font-semibold uppercase tracking-wide py-2 px-5">{p.colAmount}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data!.withdrawals.map((w) => (
+                        <tr key={w.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                          <td className="py-2.5 px-5 whitespace-nowrap" style={{ color: 'var(--foreground)' }}>
+                            {new Date(w.createdAt).toLocaleString('fr-CD', { dateStyle: 'medium', timeStyle: 'short' })}
+                          </td>
+                          <td className="py-2.5 px-2" style={{ color: 'var(--foreground)' }}>
+                            {w.actor ? `@${w.actor.username}` : '—'}
+                          </td>
+                          <td className="py-2.5 px-2" style={{ color: 'var(--muted)' }}>{w.note ?? '—'}</td>
+                          <td className="py-2.5 px-5 text-right whitespace-nowrap">
+                            <div className="font-semibold" style={{ color: 'var(--danger)' }}>− {fc(w.amountFc)}</div>
+                            {w.currency === 'USD' && (
+                              <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                                ${Number(w.amount).toFixed(2)}
+                                {w.usdToFcRate ? ` · ${Number(w.usdToFcRate).toLocaleString('fr-CD')} FC/$` : ''}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            ) : (
+            <>
             {picked && (
               <div
                 className="mx-5 my-3 rounded-xl px-4 py-3"
@@ -216,6 +243,8 @@ export default function MiniProfitsPage() {
                   )}
                 </div>
               ))
+            )}
+            </>
             )}
           </div>
         </div>

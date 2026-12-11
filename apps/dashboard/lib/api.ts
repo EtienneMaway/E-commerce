@@ -1219,6 +1219,7 @@ export const ACTIVITY_LOG_TYPES = [
   'EXPENSE',
   'INVENTORY_PERSONAL_ADDED',
   'INVENTORY_RECEIVED_FROM_SUPPLIER',
+  'MINI_PROFIT_WITHDRAWAL',
 ] as const;
 export type ActivityLogType = (typeof ACTIVITY_LOG_TYPES)[number];
 
@@ -1238,7 +1239,8 @@ export interface ActivityLogEntry {
     | 'payment'
     | 'expense'
     | 'inventory_entry'
-    | 'mini_settlement';
+    | 'mini_settlement'
+    | 'mini_profit_withdrawal';
 }
 
 export interface ActivityLogsParams {
