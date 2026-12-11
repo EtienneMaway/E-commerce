@@ -213,7 +213,7 @@ export default function CustodyScreen() {
                     {l.productName}
                     {l.variantLabel ? ` · ${l.variantLabel}` : ''}
                   </Text>
-                  <Text className="text-neutral-600 dark:text-neutral-300">
+                  <Text className="text-neutral-600 dark:text-neutral-300 text-right flex-shrink ml-2">
                     {formatBreakdown(breakdownQuantity(l.quantityRemaining, l.piecesPerCarton))}
                   </Text>
                 </View>
@@ -584,10 +584,10 @@ function LineRow({
       >
         {left}
       </Text>
-      <View className="flex-row items-center gap-3">
-        {mid && <Text className="text-neutral-500 dark:text-neutral-400 text-xs">{mid}</Text>}
+      <View className="flex-row items-center gap-3 flex-shrink">
+        {mid && <Text className="text-neutral-500 dark:text-neutral-400 text-xs flex-shrink text-right">{mid}</Text>}
         <Text
-          className={`font-medium ${muted ? 'text-neutral-500 dark:text-neutral-400' : 'text-neutral-900 dark:text-white'}`}
+          className={`font-medium flex-shrink text-right ${muted ? 'text-neutral-500 dark:text-neutral-400' : 'text-neutral-900 dark:text-white'}`}
         >
           {right}
         </Text>

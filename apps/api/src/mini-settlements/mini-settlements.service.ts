@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, ILike, In, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, ILike, In, IsNull, Repository } from 'typeorm';
 import Decimal from 'decimal.js';
 import { EXPENSE_OVER_LIMIT } from '../common/constants';
 import {
@@ -1611,11 +1611,31 @@ export class MiniSettlementsService {
       });
       settlement.commissionPct = employment?.commissionPct ?? null;
 
+      // ── Mini profits drawer: the profit handed over with this handover —
+      // what they sold above the agreed price, minus their expenses — goes to
+      // its own drawer (not business cash). Stamped once, at approval. Older
+      // SOLD-basis handovers: the business paid the expenses, so none deducted. ──
+      settlement.profitHandedFc = await this.profitHandedFc(manager, settlement);
+
       settlement.status = MiniSettlementStatus.APPROVED;
       settlement.approvedAt = new Date();
       settlement.actorId = actorId;
       return manager.save(MiniSettlement, settlement);
     });
+  }
+
+  /** Profit made this cycle (sold lines' markup, FC) minus the expenses claimed on it; never below 0. */
+  private async profitHandedFc(manager: EntityManager, settlement: MiniSettlement): Promise<string> {
+    const profit = (settlement.soldLines ?? []).reduce(
+      (sum, l) => sum.plus(new Decimal(l.profitFc || 0)),
+      new Decimal(0),
+    );
+    const expenses =
+      settlement.expenseAllowanceBasis === 'PROFIT'
+        ? await manager.find(MiniExpense, { where: { settlementId: settlement.id } })
+        : [];
+    const spent = expenses.reduce((sum, e) => sum.plus(new Decimal(e.amount)), new Decimal(0));
+    return Decimal.max(profit.minus(spent), 0).toFixed(4);
   }
 
   // ─── Owner/full employee: real-time activity for one mini employee ─────────

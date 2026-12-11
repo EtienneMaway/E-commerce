@@ -304,6 +304,8 @@ function MainShell({ children }: { children: React.ReactNode }) {
         { href: '/expenses', label: t.nav.expenses, icon: icon('expenses') },
         // Never delegatable — owner's own books only.
         ...(isEmployee ? [] : [{ href: '/withdrawals', label: t.nav.withdrawals, icon: icon('withdrawals') }]),
+        // The profit minis hand over — its own drawer, withdrawn separately.
+        ...(isEmployee ? [] : [{ href: '/mini-profits', label: t.nav.miniProfits, icon: icon('withdrawals') }]),
         ...(hasEmployment ? [{ href: '/my-salary', label: t.nav.mySalary, icon: icon('my-salary') }] : []),
       ],
     },

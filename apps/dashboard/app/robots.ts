@@ -13,7 +13,7 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: [
         '/dashboard', '/inventory', '/suppliers', '/debtors', '/sales',
-        '/consignments', '/external-contacts', '/expenses', '/withdrawals',
+        '/consignments', '/external-contacts', '/expenses', '/withdrawals', '/mini-profits',
         '/employees', '/pricing', '/activity', '/settings', '/my-salary',
         '/no-access', '/login', '/register',
       ],

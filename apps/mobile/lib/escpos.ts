@@ -498,7 +498,7 @@ export function encodeApprovedHandoverSlip(slip: ApprovedHandoverSlip): Uint8Arr
     bytes.push(...nameAmountLine('Profit made', fc(slip.profitFc)));
     if (expensesTotalFc > 0) bytes.push(...nameAmountLine('Your expenses', `-${fc(expensesTotalFc)}`));
     bytes.push(...ENC.BOLD_ON);
-    bytes.push(...nameAmountLine('Profit you keep', fc(slip.profitFc - expensesTotalFc)));
+    bytes.push(...nameAmountLine('Profit handed over', fc(slip.profitFc - expensesTotalFc)));
     bytes.push(...ENC.BOLD_OFF);
   }
 

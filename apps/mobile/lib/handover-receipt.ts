@@ -443,7 +443,7 @@ export function buildApprovedHandoverHtml(slip: ApprovedHandoverSlip): string {
   <div class="section">Your profit</div>
   <div class="line sub"><span>Profit made</span><span>${formatFc(slip.profitFc)}</span></div>
   ${expensesTotalFc > 0 ? `<div class="line sub"><span>Your expenses</span><span>- ${formatFc(expensesTotalFc)}</span></div>` : ''}
-  <div class="line"><span class="name"><b>Profit you keep</b></span><span class="amount">${formatFc(slip.profitFc - expensesTotalFc)}</span></div>
+  <div class="line"><span class="name"><b>Profit handed over</b></span><span class="amount">${formatFc(slip.profitFc - expensesTotalFc)}</span></div>
   <hr class="divider" />`
     : '';
   const returnRows =

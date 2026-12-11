@@ -111,6 +111,15 @@ export class MiniSettlement {
   cashAmountFc: string | null;
 
   @ApiPropertyOptional({
+    example: '54000.0000',
+    description:
+      "The mini's profit handed over with this handover (profit − their expenses, FC), stamped at approval. " +
+      'It goes into the "Mini profits" drawer, not business cash. Null on handovers approved before the drawer existed.',
+  })
+  @Column({ name: 'profit_handed_fc', type: 'decimal', precision: 14, scale: 4, nullable: true })
+  profitHandedFc: string | null;
+
+  @ApiPropertyOptional({
     description:
       'Snapshot of the products sold in this handover cycle, for the printable receipt. Null on pre-snapshot handovers.',
   })

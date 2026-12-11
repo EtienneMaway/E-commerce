@@ -61,6 +61,7 @@ export { BranchTransferLotDraw } from './branch-transfer-lot-draw.entity';
 export { BranchBalance } from './branch-balance.entity';
 export { BranchGivenPrice } from './branch-given-price.entity';
 export { RememberedSellingPrice } from './remembered-selling-price.entity';
+export { MiniProfitWithdrawal } from './mini-profit-withdrawal.entity';
 export {
   BranchPayment,
   BranchPaymentStatus,
