@@ -9,6 +9,7 @@ import {
   ExternalTransactionType,
   InventoryEntry,
   InventorySource,
+  MiniProfitWithdrawal,
   MiniSettlement,
   Payment,
   PaymentDirection,
@@ -60,7 +61,8 @@ export interface ActivityLogEntry {
     | 'payment'
     | 'expense'
     | 'inventory_entry'
-    | 'mini_settlement';
+    | 'mini_settlement'
+    | 'mini_profit_withdrawal';
 }
 
 export interface ActivityLogsResult {
@@ -80,6 +82,7 @@ export class ActivityLogsService {
     @InjectRepository(Expense) private readonly expenseRepo: Repository<Expense>,
     @InjectRepository(InventoryEntry) private readonly entryRepo: Repository<InventoryEntry>,
     @InjectRepository(MiniSettlement) private readonly settlementRepo: Repository<MiniSettlement>,
+    @InjectRepository(MiniProfitWithdrawal) private readonly miniProfitRepo: Repository<MiniProfitWithdrawal>,
   ) {}
 
   async findAll(ctx: ActorContext, query: ListActivityLogsDto): Promise<ActivityLogsResult> {
@@ -110,6 +113,9 @@ export class ActivityLogsService {
     if (types.includes(ActivityLogType.INVENTORY_PERSONAL_ADDED) ||
         types.includes(ActivityLogType.INVENTORY_RECEIVED_FROM_SUPPLIER)) {
       fetchers.push(this.loadInventoryRegistrations(ctx, actor, range, types));
+    }
+    if (types.includes(ActivityLogType.MINI_PROFIT_WITHDRAWAL)) {
+      fetchers.push(this.loadMiniProfitWithdrawals(ctx, actor, range));
     }
 
     const buckets = await Promise.all(fetchers);
@@ -214,6 +220,39 @@ export class ActivityLogsService {
         resourceType: 'sale',
       };
     });
+  }
+
+  /** Money taken out of the "Mini profits" drawer, by whoever took it. */
+  private async loadMiniProfitWithdrawals(
+    ctx: ActorContext,
+    actor: ActorCond | null,
+    range: { from: Date | null; to: Date | null },
+  ): Promise<ActivityLogEntry[]> {
+    const qb = this.miniProfitRepo
+      .createQueryBuilder('w')
+      .leftJoinAndSelect('w.actor', 'actor')
+      .where('w.org_id = :orgId', { orgId: ctx.orgId });
+    if (ctx.shopId) qb.andWhere('w.shop_id = :shopId', { shopId: ctx.shopId });
+    applyActorCondToQb(qb, 'w.actor_id', actor);
+    if (range.from) qb.andWhere('w.created_at >= :from', { from: range.from });
+    if (range.to) qb.andWhere('w.created_at <= :to', { to: range.to });
+    const rows = await qb.orderBy('w.createdAt', 'DESC').take(MAX_ROWS_PER_SOURCE).getMany();
+    const fcText = (v: string): string => `${new Intl.NumberFormat('fr-CD').format(Math.round(Number(v)))} FC`;
+    return rows.map((w) => ({
+      id: `mini_profit_withdrawal:${w.id}`,
+      type: ActivityLogType.MINI_PROFIT_WITHDRAWAL,
+      timestamp: w.createdAt.toISOString(),
+      actor: w.actor ? { id: w.actor.id, username: w.actor.username } : null,
+      summary:
+        `Withdrew ${fcText(w.amountFc)}` +
+        (w.currency === 'USD' ? ` ($${Number(w.amount).toFixed(2)})` : '') +
+        ' from mini profits' +
+        (w.note ? ` — ${w.note}` : ''),
+      amount: w.amountFc,
+      productName: null,
+      resourceId: w.id,
+      resourceType: 'mini_profit_withdrawal',
+    }));
   }
 
   private async loadConsignmentItems(

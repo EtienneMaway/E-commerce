@@ -43,6 +43,7 @@ const TYPE_COLORS: Record<ActivityLogType, { bg: string; fg: string }> = {
   EXPENSE: { bg: 'rgba(245,158,11,0.18)', fg: '#F59E0B' },
   INVENTORY_PERSONAL_ADDED: { bg: 'rgba(99,102,241,0.15)', fg: '#818CF8' },
   INVENTORY_RECEIVED_FROM_SUPPLIER: { bg: 'rgba(99,102,241,0.15)', fg: '#818CF8' },
+  MINI_PROFIT_WITHDRAWAL: { bg: 'rgba(245,158,11,0.15)', fg: '#D97706' },
 };
 
 function buildDrillLink(entry: ActivityLogEntry): string | null {
@@ -68,6 +69,8 @@ function buildDrillLink(entry: ActivityLogEntry): string | null {
     // settlement id — not the mini's user id — so this lands on the list.
     case 'mini_settlement':
       return '/employees';
+    case 'mini_profit_withdrawal':
+      return '/mini-profits';
   }
 }
 

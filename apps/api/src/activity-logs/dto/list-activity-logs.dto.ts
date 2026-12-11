@@ -24,6 +24,8 @@ export enum ActivityLogType {
   EXPENSE = 'EXPENSE',
   INVENTORY_PERSONAL_ADDED = 'INVENTORY_PERSONAL_ADDED',
   INVENTORY_RECEIVED_FROM_SUPPLIER = 'INVENTORY_RECEIVED_FROM_SUPPLIER',
+  /** Money taken out of the "Mini profits" drawer. */
+  MINI_PROFIT_WITHDRAWAL = 'MINI_PROFIT_WITHDRAWAL',
 }
 
 export const ALL_ACTIVITY_LOG_TYPES: ActivityLogType[] = Object.values(ActivityLogType);
