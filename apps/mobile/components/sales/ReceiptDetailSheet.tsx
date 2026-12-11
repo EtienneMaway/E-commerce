@@ -154,7 +154,7 @@ export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine }
 
             {live.length > 0 && (
               <>
-                <Button label={t.sales.reprintReceipt} icon="printer" variant="outline" onPress={() => onReprint(live[0])} className="mt-4" />
+                <Button label={t.sales.reprintReceipt} icon="printer" variant="primary" onPress={() => onReprint(live[0])} className="mt-4" />
                 {onRejectLine && <Text className="text-muted text-[11px] text-center mt-3">{t.sales.holdLineToReject}</Text>}
               </>
             )}
