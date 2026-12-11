@@ -586,14 +586,6 @@ export default function SalesScreen() {
                 rejectLine(line);
               }
         }
-        onRejectReceipt={
-          view === 'rejected'
-            ? undefined
-            : (r, lines) => {
-                setOpenReceipt(null);
-                void rejectWholeReceipt(r, lines);
-              }
-        }
       />
       <ReprintReceiptModal
         source={reprintSource}

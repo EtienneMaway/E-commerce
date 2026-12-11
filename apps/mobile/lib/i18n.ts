@@ -458,7 +458,6 @@ const en = {
     productsCount: (n: number) => (n === 1 ? '1 product' : `${n} products`),
     voidedLines: (n: number) => (n === 1 ? '1 product rejected' : `${n} products rejected`),
     reprintReceipt: 'Reprint receipt',
-    rejectReceiptBtn: 'Reject the whole receipt',
     holdLineToReject: 'Hold a product to reject only that one.',
     rejectReceiptTitle: 'Reject this whole receipt?',
     rejectReceiptBody: (receipt: string, n: number) =>
@@ -1805,7 +1804,6 @@ const fr: Translations = {
     productsCount: (n: number) => (n === 1 ? '1 produit' : `${n} produits`),
     voidedLines: (n: number) => (n === 1 ? '1 produit rejeté' : `${n} produits rejetés`),
     reprintReceipt: 'Réimprimer le reçu',
-    rejectReceiptBtn: 'Rejeter tout le reçu',
     holdLineToReject: 'Maintenez un produit pour rejeter seulement celui-là.',
     rejectReceiptTitle: 'Rejeter tout ce reçu ?',
     rejectReceiptBody: (receipt: string, n: number) =>

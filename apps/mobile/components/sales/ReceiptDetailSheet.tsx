@@ -37,15 +37,15 @@ interface Props {
   onReprint: (line: ReceiptLine) => void;
   /** Void one line (a product entered by mistake). Omitted where not allowed. */
   onRejectLine?: (line: ReceiptLine) => void;
-  /** Void the whole receipt. Omitted where not allowed. */
-  onRejectReceipt?: (receipt: ReceiptSummary, lines: ReceiptLine[]) => void;
 }
 
 /**
  * What was bought on one receipt: each product with its quantity, price, line
- * total and profit (voided lines struck through), plus reprint and reject.
+ * total and profit (voided lines struck through), and a reprint button.
+ * Rejecting is press-and-hold only, so a tap meant for print never rejects:
+ * hold a product here to reject it, hold the receipt in the list to reject it all.
  */
-export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine, onRejectReceipt }: Props) {
+export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine }: Props) {
   const t = useT();
   const formatCurrency = useFormatCurrency();
   const { data, isLoading, isError } = useQuery({
@@ -155,14 +155,6 @@ export function ReceiptDetailSheet({ receipt, onClose, onReprint, onRejectLine, 
             {live.length > 0 && (
               <>
                 <Button label={t.sales.reprintReceipt} icon="printer" variant="outline" onPress={() => onReprint(live[0])} className="mt-4" />
-                {onRejectReceipt && (
-                  <Button
-                    label={t.sales.rejectReceiptBtn}
-                    variant="danger"
-                    onPress={() => onRejectReceipt(receipt, lines)}
-                    className="mt-2"
-                  />
-                )}
                 {onRejectLine && <Text className="text-muted text-[11px] text-center mt-3">{t.sales.holdLineToReject}</Text>}
               </>
             )}
