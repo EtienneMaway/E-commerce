@@ -685,11 +685,15 @@ function RecordSaleModalForm({ visible, onClose, prefilledProduct = '', prefille
           // the merchant edited the carton price directly — preserve what was
           // typed rather than re-deriving.
           const cartonPriceFc = parseFloat(item.cartonPriceFc);
+          // A quantity discount prints as one "Discount" line under the products.
+          const baseFc = parseFloat(item.unitPriceFc) || 0;
+          const discountFc = effectivePctFor(item) > 0 ? Math.max(0, (baseFc - salePriceFc) * totalPieces) : 0;
           return {
             productName: item.productName,
             qty: totalPieces,
             unitPriceFc: salePriceFc,
             totalFc: salePriceFc * totalPieces,
+            ...(discountFc > 0 ? { discountFc } : {}),
             cartons: parseInt(item.cartons, 10) || 0,
             extraPieces: parseInt(item.extraPieces, 10) || 0,
             piecesPerCarton: item.piecesPerCarton,

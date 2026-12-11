@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { recordedDiscount } from '../lib/give-discount';
 import {
   View,
   Text,
@@ -239,6 +240,18 @@ export default function BranchTransfersScreen() {
             })()}
           </View>
         ))}
+        {(() => {
+          // The owner's quantity discount, once for the whole send.
+          const saved = recordedDiscount(
+            tr.items.map((i) => ({ quantity: i.quantity, price: i.givenPrice ?? i.unitCost, originalPrice: i.originalGivenPrice })),
+          );
+          return saved > 0 ? (
+            <View className="flex-row justify-between mt-2 pt-2 border-t border-border">
+              <Text className="text-muted text-xs">{t.giveDiscount.discountLine}</Text>
+              <Text className="text-success font-semibold text-sm">− {fmt(String(saved))}</Text>
+            </View>
+          ) : null;
+        })()}
         <View className="flex-row justify-between mt-2 pt-2 border-t border-border">
           <Text className="text-muted text-xs">{t.branchTransfers.outstanding}</Text>
           <Text className="text-text font-semibold text-sm">{fmt(tr.totalValue)}</Text>

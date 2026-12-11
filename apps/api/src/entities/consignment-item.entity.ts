@@ -82,6 +82,13 @@ export class ConsignmentItem {
   discountReason: string | null;
 
   @ApiPropertyOptional({
+    example: '5.00',
+    description: "The owner's quantity discount on this give (%); originalUnitPrice is then the price before it",
+  })
+  @Column({ name: 'quantity_discount_pct', type: 'decimal', precision: 5, scale: 2, nullable: true })
+  quantityDiscountPct: string | null;
+
+  @ApiPropertyOptional({
     example: 20,
     description:
       'Pieces per carton snapshotted from the source stock — lets the recipient see the carton/loose breakdown and carton price',

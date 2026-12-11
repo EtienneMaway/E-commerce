@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { recordedDiscount } from '../../../lib/give-discount';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { branchTransfersApi, consignmentsApi, type BranchTransfer } from '../../../lib/api';
 import { QK } from '../../../lib/query-keys';
@@ -28,6 +29,8 @@ interface PendingGive {
     agreedUnitPrice: string;
     piecesPerCarton?: number | null;
     actor?: { id: string; username: string } | null;
+    originalUnitPrice?: string | null;
+    quantityDiscountPct?: string | null;
   }[];
 }
 
@@ -41,6 +44,8 @@ interface Batch {
   date: string;
   held: boolean;
   lines: { key: string; name: string; size: string | null; qty: number; ppc: number | null; price: number }[];
+  /** The owner's quantity discount on the whole batch (0 when none). */
+  discount: number;
 }
 
 type Filter = 'all' | 'give' | 'branch';
@@ -113,6 +118,13 @@ export default function PendingOutPage() {
           ppc: i.piecesPerCarton ?? null,
           price: parseFloat(i.agreedUnitPrice) || 0,
         })),
+        discount: recordedDiscount(
+          g.items.map((i) => ({
+            quantity: i.quantity,
+            price: i.agreedUnitPrice,
+            originalPrice: i.quantityDiscountPct != null ? i.originalUnitPrice : null,
+          })),
+        ),
       });
     }
     for (const s of sends.data ?? []) {
@@ -132,6 +144,9 @@ export default function PendingOutPage() {
           ppc: i.piecesPerCarton,
           price: parseFloat(i.givenPrice ?? i.unitCost) || 0,
         })),
+        discount: recordedDiscount(
+          s.items.map((i) => ({ quantity: i.quantity, price: i.givenPrice ?? i.unitCost, originalPrice: i.originalGivenPrice })),
+        ),
       });
     }
     return out.sort((a, b) => b.date.localeCompare(a.date));
@@ -253,7 +268,14 @@ export default function PendingOutPage() {
                           );
                         })()}
                       </td>
-                      <td className="data-table-cell tabular-nums">{fmt(value(b))}</td>
+                      <td className="data-table-cell tabular-nums">
+                        {fmt(value(b))}
+                        {b.discount > 0 && (
+                          <div className="text-[11px]" style={{ color: 'var(--success)' }}>
+                            {t.giveDiscount.discountLine} − {fmt(b.discount)}
+                          </div>
+                        )}
+                      </td>
                       <td className="data-table-cell">
                         {b.held ? (
                           <Badge label={p.held} variant="accepted" />

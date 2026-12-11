@@ -411,6 +411,10 @@ function SellSizedProductModalForm({ visible, onClose, group, onSellWithOthers }
         extraPieces: 0,
         piecesPerCarton: piecesPerCartonTotal || null,
         cartonPriceFc: discountedCartonFcNum,
+        // The carton discount prints once, under the products.
+        ...(cartonPriceFcNum > discountedCartonFcNum
+          ? { discountFc: (cartonPriceFcNum - discountedCartonFcNum) * clampedQty }
+          : {}),
       },
     ];
     setReceiptClientName('');

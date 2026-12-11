@@ -38,7 +38,7 @@ type Lot = {
  * its draws and stock movements. Enough of an EntityManager for create's escrow
  * transaction and for reject/cancel returning goods.
  */
-function build(lots: Lot[], opts: { variant?: boolean } = {}) {
+function build(lots: Lot[], opts: { variant?: boolean; discounts?: Record<string, unknown> | null } = {}) {
   const variant = { id: 'v-l', groupId: 'g1', sellingPrice: '6.0000', piecesPerCarton: 20 };
   const group = { id: 'g1', name: 'casserole' };
   const state = {
@@ -84,6 +84,8 @@ function build(lots: Lot[], opts: { variant?: boolean } = {}) {
   const requestRepo = {
     create: jest.fn((obj: Record<string, unknown>) => ({ ...obj })),
     findOne: jest.fn(async () => state.request),
+    // The branch's quantity-discount settings, for an owner's discounted give.
+    manager: { findOne: jest.fn(async () => opts.discounts ?? null) },
   };
   const itemRepo = { create: jest.fn((obj: Record<string, unknown>) => ({ ...obj })) };
   const teamMemberRepo = { create: jest.fn((obj: Record<string, unknown>) => ({ ...obj })) };
@@ -250,5 +252,44 @@ describe('ConsignmentsService — escrow', () => {
     h.state.request!.status = ConsignmentStatus.ACCEPTED;
     await expect(h.service.cancel(ownerCtx, h.state.request!.id)).rejects.toBeInstanceOf(BadRequestException);
     expect(lots[0].quantityRemaining).toBe(25); // not returned
+  });
+});
+
+describe('ConsignmentsService.create — owner quantity discount', () => {
+  const discounts = { enabled: true, halfDozenPercent: '3.00', dozenPercent: '5.00', cartonPercent: '8.00' };
+  const give = (ctx: ActorContext, h: ReturnType<typeof build>, qty: number) =>
+    h.service.create(ctx, {
+      debtorUserId: DEBTOR,
+      applyQuantityDiscount: true,
+      items: [{ productName: 'rice', quantity: qty, agreedUnitPrice: '10.0000' }],
+    } as never);
+
+  it('each item owes its tier-discounted price; the price before it is kept', async () => {
+    const h = build([lot({})], { discounts });
+    await give(ownerCtx, h, 24); // a full 20-piece carton → 8%
+    const item = h.state.request!.items[0];
+    expect(item.agreedUnitPrice).toBe('9.2000');
+    expect(item.originalUnitPrice).toBe('10.0000');
+    expect(item.quantityDiscountPct).toBe('8.00');
+    expect(item.discountReason).toBe('Quantity discount: carton (8%)');
+  });
+
+  it('an item below half a dozen is given at its price, undiscounted', async () => {
+    const h = build([lot({})], { discounts });
+    await give(ownerCtx, h, 4);
+    const item = h.state.request!.items[0];
+    expect(item.agreedUnitPrice).toBe('10.0000');
+    expect(item.quantityDiscountPct).toBeNull();
+  });
+
+  it('only the owner can apply it', async () => {
+    const h = build([lot({})], { discounts });
+    const employee = { ...ownerCtx, tier: 'FULL_EMPLOYEE' } as ActorContext;
+    await expect(give(employee, h, 24)).rejects.toThrow('Only the owner can apply a discount');
+  });
+
+  it('refused while quantity discounts are switched off in Settings', async () => {
+    const h = build([lot({})], { discounts: { ...discounts, enabled: false } });
+    await expect(give(ownerCtx, h, 24)).rejects.toThrow('switched off');
   });
 });

@@ -436,6 +436,8 @@ export const consignmentsApi = {
     items: { productName: string; quantity: number; agreedUnitPrice: string; variantId?: string }[];
     /** Optional people teaming up with the recipient on this batch — record only. */
     teamMembers?: { name: string; phone?: string }[];
+    /** Owner only: the shop's quantity discount on every item. */
+    applyQuantityDiscount?: boolean;
   }) => api.post('/consignments', body).then((r) => r.data),
   /** Last price each product (and size) was given to this recipient at — defaults for the next give. */
   lastPrices: (
@@ -1738,6 +1740,9 @@ export interface BranchTransferItem {
   unitCost: string;
   /** Price per piece the receiving branch owes. Null on transfers sent before given prices (valued at unitCost). */
   givenPrice?: string | null;
+  /** Given price before the owner's quantity discount (null when none). */
+  originalGivenPrice?: string | null;
+  quantityDiscountPct?: string | null;
   variantId: string | null;
   variantLabel: string | null;
   piecesPerCarton: number | null;
@@ -1820,6 +1825,8 @@ export const branchTransfersApi = {
     toShopId: string;
     items: { productName: string; quantity: number; variantId?: string; givenPrice?: string }[];
     note?: string;
+    /** Owner only: the shop's quantity discount on every line. */
+    applyQuantityDiscount?: boolean;
   }): Promise<BranchTransfer> => api.post('/branch-transfers', body).then((r) => r.data),
   givenPrices: (toShopId: string): Promise<BranchGivenPrice[]> =>
     api.get('/branch-transfers/given-prices', { params: { toShopId } }).then((r) => r.data),

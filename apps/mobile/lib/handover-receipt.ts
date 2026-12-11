@@ -1,6 +1,7 @@
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { BRAND, RECEIPT_FOOTER, BLOCK_CSS, blocksHtml, escapeHtml, formatFc, productBlock, type ItemBlock } from './receipt';
+import { recordedDiscount } from './give-discount';
 import { formatDate } from './utils';
 import type { ConsignmentSummary, MiniSettlementSummary } from './api';
 import { usePrinterStore } from '../store/printer.store';
@@ -55,6 +56,8 @@ export interface ReceivedGoodsSlip {
   readonly note?: string;
   readonly items: ReceivedGoodsLine[];
   readonly totalOwedFc: number;
+  /** The owner's quantity discount on the whole give, FC (0 when none) — printed once. */
+  readonly discountFc: number;
 }
 
 export interface HandoverReturnLine {
@@ -197,6 +200,14 @@ export function toReceivedGoodsSlip(
     note: consignment.note ?? undefined,
     items,
     totalOwedFc: items.reduce((s, i) => s + i.lineTotalFc, 0),
+    discountFc:
+      recordedDiscount(
+        consignment.items.map((it) => ({
+          quantity: it.quantity,
+          price: it.agreedUnitPrice,
+          originalPrice: it.quantityDiscountPct != null ? it.originalUnitPrice : null,
+        })),
+      ) * r,
   };
 }
 
@@ -376,7 +387,11 @@ export function buildReceivedGoodsHtml(slip: ReceivedGoodsSlip): string {
   <hr class="divider" />
   <div class="items">${itemRows}</div>
   <hr class="divider" />
-
+  ${
+    slip.discountFc > 0
+      ? `<div class="meta-row"><span class="label">Discount</span><span>− ${formatFc(slip.discountFc)}</span></div>`
+      : ''
+  }
   <div class="total-row">
     <span class="label">OWED</span>
     <span>${formatFc(slip.totalOwedFc)}</span>

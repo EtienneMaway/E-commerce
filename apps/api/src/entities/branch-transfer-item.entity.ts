@@ -38,6 +38,14 @@ export class BranchTransferItem {
   @Column({ name: 'given_price', type: 'decimal', precision: 14, scale: 4, nullable: true })
   givenPrice: string | null;
 
+  /** Given price before the owner's quantity discount; null when none applied. */
+  @Column({ name: 'original_given_price', type: 'decimal', precision: 14, scale: 4, nullable: true })
+  originalGivenPrice: string | null;
+
+  /** The owner's quantity discount on this line (%), or null. */
+  @Column({ name: 'quantity_discount_pct', type: 'decimal', precision: 5, scale: 2, nullable: true })
+  quantityDiscountPct: string | null;
+
   @ApiPropertyOptional({ description: "Sending branch's size, for sized products" })
   @Column({ name: 'variant_id', type: 'uuid', nullable: true })
   variantId: string | null;

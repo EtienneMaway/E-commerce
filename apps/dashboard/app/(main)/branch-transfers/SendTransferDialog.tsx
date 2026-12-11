@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { branchTransfersApi, currencyApi, custodyApi, inventoryApi } from '../../../lib/api';
+import { branchTransfersApi, currencyApi, custodyApi, inventoryApi, quantityDiscountsApi } from '../../../lib/api';
+import { Switch } from '../../../components/ui/Switch';
+import { givePercent } from '../../../lib/give-discount';
 import { useFormatCurrency } from '../../../lib/currency';
 import { useCurrencyStore } from '../../../store/currency.store';
 import GivenPriceField, { NO_GIVEN_EDIT, editedPieceUsd, type GivenPriceEdit } from './GivenPriceField';
@@ -16,6 +18,7 @@ import {
   fromProductList,
   fromVolumeLines,
   hasCartons,
+  looseCount,
   maxCartons,
   maxWholePieces,
   resolvePick,
@@ -25,6 +28,7 @@ import {
   type PickState,
 } from '../../../lib/transfer-pick';
 import { Button } from '../../../components/ui/Button';
+import { LoosePiecesPopup } from '../../../components/forms/LoosePiecesPopup';
 
 interface Props {
   /** True for the owner (sends off the unassigned shelf); false for the custodian (their volume). */
@@ -92,6 +96,8 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
   /** Ticked products in the order they were ticked, with their quantities. */
   const [picks, setPicks] = useState<{ key: string; state: PickState }[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** The product whose loose-pieces popup is open. */
+  const [looseKey, setLooseKey] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   /** Empty-quantity errors only show once they tried to send; over-stock errors show at once. */
@@ -170,6 +176,32 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
   const totalOwed = rows.every((r) => priceOf(r.product.productName) != null)
     ? rows.reduce((n, r) => n + (priceOf(r.product.productName) ?? 0) * r.resolved.units, 0)
     : null;
+  // The owner's quantity discount: each line gets the tier its own quantity
+  // reaches (preview of the API's rule; the remembered price stays undiscounted).
+  const { data: discountTiers } = useQuery({
+    queryKey: QK.quantityDiscounts,
+    queryFn: quantityDiscountsApi.get,
+    enabled: isOwner,
+    staleTime: 60_000,
+  });
+  const [applyDiscount, setApplyDiscount] = useState(false);
+  const discountOn = isOwner && applyDiscount && !!discountTiers?.enabled;
+  const linePpc = (product: PickProduct, variantId?: string): number =>
+    variantId ? product.sizes.find((z) => z.variantId === variantId)?.piecesPerCarton ?? 0 : product.piecesPerCarton;
+  const totalDiscount =
+    discountOn && totalOwed != null
+      ? rows.reduce((n, r) => {
+          const price = priceOf(r.product.productName) ?? 0;
+          return (
+            n +
+            r.resolved.items.reduce(
+              (m, it) =>
+                m + (price * it.quantity * givePercent(it.quantity, linePpc(r.product, it.variantId), discountTiers)) / 100,
+              0,
+            )
+          );
+        }, 0)
+      : 0;
   const toName = destinations?.find((d) => d.shopId === toShopId)?.name ?? '';
   const picked = new Set(picks.map((p) => p.key));
 
@@ -206,6 +238,7 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
           return r.resolved.items.map((it) => (givenPrice ? { ...it, givenPrice } : it));
         }),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(discountOn ? { applyQuantityDiscount: true } : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.branchTransfersAll });
@@ -341,94 +374,68 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
                       </Button>
                     </div>
 
-                    {p.kind === 'group' && (
-                      <div className="inline-flex gap-1.5 mt-3">
-                        {(['whole', 'split'] as const).map((m) => (
-                          <Button variant="pill"
-                            key={m}
-                            active={s.mode === m}
-                            onClick={() => patch(key, { mode: m })}
-                          >
-                            {m === 'whole' ? t.branchTransfers.modeWhole : t.branchTransfers.modeSplit}
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-
-                    {p.kind === 'group' && s.mode === 'split' ? (
-                      <div className="mt-3 space-y-1.5">
-                        <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                          {t.branchTransfers.splitHint}
-                        </p>
-                        {p.sizes.map((z) => {
-                          const on = !!s.sizeOn[z.variantId];
-                          return (
-                            <div key={z.variantId} className="grid grid-cols-[auto_1fr_110px] items-center gap-3">
-                              <input
-                                type="checkbox"
-                                checked={on}
-                                className="h-4 w-4 accent-[var(--primary)]"
-                                onChange={() => patch(key, { sizeOn: { ...s.sizeOn, [z.variantId]: !on } })}
-                              />
-                              <span className="text-sm" style={{ color: 'var(--foreground)' }}>
-                                {z.label}{' '}
-                                <span className="text-xs tabular-nums" style={{ color: 'var(--muted)' }}>
-                                  · {t.branchTransfers.availPieces(z.available)}
-                                </span>
-                              </span>
-                              <input
-                                inputMode="numeric"
-                                className="input tabular-nums"
-                                placeholder={t.branchTransfers.pieces}
-                                disabled={!on}
-                                value={s.sizePieces[z.variantId] ?? ''}
-                                onChange={(e) =>
-                                  patch(key, { sizePieces: { ...s.sizePieces, [z.variantId]: digits(e.target.value) } })
-                                }
-                              />
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="mt-3 grid grid-cols-2 gap-3">
-                        {hasCartons(p) && (
-                          <div>
-                            <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--foreground-secondary)' }}>
-                              {t.branchTransfers.cartons}
-                            </label>
-                            <input
-                              inputMode="numeric"
-                              className="input tabular-nums"
-                              placeholder="0"
-                              value={s.cartons}
-                              onChange={(e) => patch(key, { cartons: digits(e.target.value) })}
-                            />
-                          </div>
-                        )}
-                        <div className={hasCartons(p) ? '' : 'col-span-2 sm:col-span-1'}>
+                    <div className="mt-3 grid grid-cols-2 gap-3">
+                      {hasCartons(p) && (
+                        <div>
                           <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--foreground-secondary)' }}>
-                            {t.branchTransfers.pieces}
+                            {t.branchTransfers.cartons}
                           </label>
                           <input
                             inputMode="numeric"
                             className="input tabular-nums"
                             placeholder="0"
-                            value={s.pieces}
-                            onChange={(e) => patch(key, { pieces: digits(e.target.value) })}
+                            value={s.cartons}
+                            onChange={(e) => patch(key, { cartons: digits(e.target.value) })}
                           />
+                          {p.kind === 'group' && (
+                            <Button variant="link" type="button" className="text-xs mt-0.5" onClick={() => setLooseKey(key)}>
+                              {looseCount(s) > 0 ? t.loosePieces.edit : `+ ${t.loosePieces.add.toLowerCase()}`}
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      <div className={hasCartons(p) ? '' : 'col-span-2 sm:col-span-1'}>
+                        <label className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--foreground-secondary)' }}>
+                          {p.kind === 'group' ? t.branchTransfers.piecesEachSize : t.branchTransfers.pieces}
+                        </label>
+                        <input
+                          inputMode="numeric"
+                          className="input tabular-nums"
+                          placeholder="0"
+                          value={s.pieces}
+                          onChange={(e) => patch(key, { pieces: digits(e.target.value) })}
+                        />
+                        {p.kind === 'group' && !hasCartons(p) && (
+                          <Button variant="link" type="button" className="text-xs mt-0.5" onClick={() => setLooseKey(key)}>
+                            {looseCount(s) > 0 ? t.loosePieces.edit : `+ ${t.loosePieces.add.toLowerCase()}`}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Only the sizes chosen as loose pieces */}
+                    {p.kind === 'group' && looseCount(s) > 0 && (
+                      <div className="rounded-lg px-3 py-2 text-xs mt-2" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+                        <div className="font-semibold mb-0.5" style={{ color: 'var(--foreground)' }}>{t.loosePieces.summary}</div>
+                        {p.sizes
+                          .filter((z) => (s.loose[z.variantId] ?? 0) > 0)
+                          .map((z) => (
+                            <div key={z.variantId} className="flex justify-between py-0.5">
+                              <span className="capitalize" style={{ color: 'var(--foreground)' }}>{z.label}</span>
+                              <span className="tabular-nums" style={{ color: 'var(--muted)' }}>{s.loose[z.variantId]} pcs</span>
+                            </div>
+                          ))}
+                        <div className="flex gap-3 pt-1 mt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                          <Button variant="link" className="text-xs" onClick={() => setLooseKey(key)}>{t.loosePieces.edit}</Button>
+                          <Button variant="link" className="text-xs" onClick={() => patch(key, { loose: {} })}>{t.loosePieces.clear}</Button>
                         </div>
                       </div>
                     )}
 
-                    {/* What will actually leave — per size for "all sizes". */}
+                    {/* What will actually leave */}
                     {!issue && resolved.units > 0 && (
                       <p className="text-[11px] mt-2 tabular-nums" style={{ color: 'var(--primary)' }}>
-                        {p.kind === 'group' && s.mode === 'whole'
-                          ? `${t.branchTransfers.eachGets}: ${resolved.items
-                              .map((it) => `${p.sizes.find((z) => z.variantId === it.variantId)?.label} ${it.quantity}`)
-                              .join(' · ')}`
-                          : t.branchTransfers.willSend(resolved.units)}
+                        {t.branchTransfers.willSend(resolved.units)}
                       </p>
                     )}
                     {show && issue && (
@@ -454,11 +461,34 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
                   </div>
                 );
               })}
+              {isOwner && discountTiers?.enabled && (
+                <div className="rounded-xl border px-3 py-2.5 flex items-center justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
+                  <div>
+                    <div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{t.giveDiscount.toggle}</div>
+                    <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                      {t.giveDiscount.hint(
+                        Number(discountTiers.halfDozenPercent),
+                        Number(discountTiers.dozenPercent),
+                        Number(discountTiers.cartonPercent),
+                      )}
+                    </div>
+                  </div>
+                  <Switch checked={applyDiscount} onChange={setApplyDiscount} />
+                </div>
+              )}
               {totalUnits > 0 && (
                 <p className="text-xs text-right" style={{ color: 'var(--muted)' }}>
                   {t.branchTransfers.totalUnits(totalUnits)}
+                  {totalDiscount > 0 && (
+                    <>
+                      {' · '}
+                      <span style={{ color: 'var(--success)' }}>
+                        {t.giveDiscount.discountLine} − {formatCurrency(totalDiscount)}
+                      </span>
+                    </>
+                  )}
                   {toShopId && totalOwed != null && (
-                    <> · {t.branchTransfers.givenTotalOwes(toName, formatCurrency(totalOwed))}</>
+                    <> · {t.branchTransfers.givenTotalOwes(toName, formatCurrency(totalOwed - totalDiscount))}</>
                   )}
                 </p>
               )}
@@ -494,6 +524,34 @@ export default function SendTransferDialog({ isOwner, onClose }: Props) {
           </div>
         </div>
       </div>
+      {looseKey &&
+        (() => {
+          const row = rows.find((r) => r.key === looseKey);
+          if (!row || row.product.kind !== 'group') return null;
+          const st = row.state;
+          const c = parseInt(st.cartons, 10) || 0;
+          const n = parseInt(st.pieces, 10) || 0;
+          const price = priceOf(row.product.productName);
+          return (
+            <LoosePiecesPopup
+              productName={row.product.productName}
+              sizes={row.product.sizes.map((z) => ({
+                variantId: z.variantId,
+                label: z.label,
+                inStock: z.available,
+                // What's left of the size after the cartons and "each size" pieces.
+                left: Math.max(0, z.available - c * z.piecesPerCarton - n),
+                price: price != null ? formatCurrency(price) : '—',
+              }))}
+              initial={st.loose}
+              onDone={(loose) => {
+                patch(looseKey, { loose });
+                setLooseKey(null);
+              }}
+              onClose={() => setLooseKey(null)}
+            />
+          );
+        })()}
       {pickerOpen && (
         <ProductPickerPopup
           catalog={catalog}

@@ -21,6 +21,7 @@ import { usePermissions } from '../../../lib/permissions';
 import { saleReceiptHtml } from '../../../lib/print-templates';
 import { PrintDialog } from '../../../components/ui/PrintDialog';
 import { type ReceiptData } from '../../../lib/thermal-receipt';
+import { saleRowsToReceiptLines } from '../../../lib/receipt-lines';
 import { getErrorMessage } from '../../../lib/utils';
 import { useShopScope } from '../../../hooks/use-shop-scope';
 import { personHandle } from '../../../lib/person';
@@ -331,6 +332,12 @@ export default function SalesPage() {
   const txnCount = summary?.salesCount ?? listTotal;
 
   const printLines = printJob?.lines ?? [];
+  /** Receipt lines at `rate` (1 = USD): carton sales regrouped, discounts carried. */
+  const receiptLines = (rate: number) =>
+    saleRowsToReceiptLines(printLines, rate, {
+      product: (n) => ppcFor({ productName: n, variantLabel: null }),
+      size: (n, label) => ppcFor({ productName: n, variantLabel: label }),
+    });
   const rejectTitle = rejectJob?.kind === 'receipt' ? t.sales.rejectReceiptTitle : t.sales.rejectTitle;
   const rejectBody = !rejectJob
     ? ''
@@ -344,36 +351,20 @@ export default function SalesPage() {
         open={!!printJob}
         onClose={() => setPrintJob(null)}
         buildHtml={(fmt) => saleReceiptHtml({
-          items: printLines.map((l) => ({
-            productName: l.productName,
-            sizeLabel: l.variantLabel,
-            qtySold: l.qtySold,
-            salePrice: l.salePrice,
-            piecesPerCarton: ppcFor(l),
-          })),
+          // USD lines: carton sales regrouped into one carton line, discounts carried.
+          lines: receiptLines(1),
           date: printJob?.receipt.date ?? '',
           receiptId: printJob?.receipt.receiptId,
           formatCurrency: fmt,
-          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton, receiptNo: t.sales.receiptNo },
+          t: { items: t.print.items, title: t.print.saleReceipt, date: t.print.date, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton, receiptNo: t.sales.receiptNo, subtotal: t.sales.subtotal, discount: t.giveDiscount.discountLine },
         })}
         buildReceiptData={(rate): ReceiptData => {
-          // Convert the stored USD sales into FC for the thermal receipt. The
-          // sale rows only carry total pieces, so cartons are worked out from
-          // each product's carton size.
+          // The stored USD sales in FC for the thermal receipt.
           const r = parseFloat(rate) || 1;
           if (!printJob) {
             return { items: [], grandTotalFc: 0, markupPct: 0, date: '' };
           }
-          const items = printLines.map((l) => {
-            const unitFc = parseFloat(l.salePrice) * r;
-            return {
-              productName: receiptName(l),
-              qty: l.qtySold,
-              unitPriceFc: unitFc,
-              totalFc: unitFc * l.qtySold,
-              piecesPerCarton: ppcFor(l),
-            };
-          });
+          const items = receiptLines(r);
           const first = printLines[0];
           return {
             items,

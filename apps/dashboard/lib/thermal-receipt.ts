@@ -16,6 +16,13 @@ export interface ReceiptItem {
   readonly extraPieces?: number;
   readonly piecesPerCarton?: number | null;
   readonly cartonPriceFc?: number;
+  /** What this line saved (FC); it then prints at the price before the discount (see mobile receipt.ts). */
+  readonly discountFc?: number;
+}
+
+/** Total discount on a receipt (0 when none). */
+export function receiptDiscountFc(items: readonly ReceiptItem[]): number {
+  return items.reduce((s, it) => s + (it.discountFc && it.discountFc > 0 ? it.discountFc : 0), 0);
 }
 
 export interface ReceiptData {
@@ -79,7 +86,15 @@ export interface ItemBlock {
 }
 
 export function itemBlock(item: ReceiptItem, index: number): ItemBlock {
-  return { title: `${index + 1}. ${item.productName}`, total: formatFc(item.totalFc), details: saleLines(item) };
+  // A discounted line prints at its price before the discount; the receipt
+  // subtracts the discount once, under the products.
+  const saved = item.discountFc && item.discountFc > 0 && item.qty > 0 ? item.discountFc : 0;
+  const unit = item.unitPriceFc + saved / Math.max(1, item.qty);
+  return {
+    title: `${index + 1}. ${item.productName}`,
+    total: formatFc(item.totalFc + saved),
+    details: saleLines({ ...item, unitPriceFc: unit }),
+  };
 }
 
 /** "N ctn × price" and/or "N pcs × price" for one sale line. */
@@ -205,6 +220,12 @@ export function buildThermalReceiptHtml(data: ReceiptData): string {
   <hr class="divider" />
   <div class="items">${itemRows}</div>
   <hr class="divider" />
+  ${
+    receiptDiscountFc(data.items) > 0
+      ? `<div class="meta-row"><span class="label">Subtotal</span><span>${formatFc(data.grandTotalFc + receiptDiscountFc(data.items))}</span></div>
+  <div class="meta-row"><span class="label">Discount</span><span>− ${formatFc(receiptDiscountFc(data.items))}</span></div>`
+      : ''
+  }
   <div class="total-row">
     <span class="label">TOTAL</span>
     <span>${formatFc(data.grandTotalFc)}</span>

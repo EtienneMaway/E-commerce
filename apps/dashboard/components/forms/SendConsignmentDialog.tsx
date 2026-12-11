@@ -2,7 +2,10 @@
 
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { consignmentsApi, currencyApi, inventoryApi } from '../../lib/api';
+import { consignmentsApi, currencyApi, inventoryApi, quantityDiscountsApi } from '../../lib/api';
+import { useAuthStore } from '../../store/auth.store';
+import { givePercent } from '../../lib/give-discount';
+import { LoosePiecesPopup } from './LoosePiecesPopup';
 import { QK } from '../../lib/query-keys';
 import { getErrorMessage } from '../../lib/utils';
 import { UserSearchInput } from '../ui/UserSearchInput';
@@ -89,6 +92,8 @@ interface ItemRow {
   /** True when baseUsd came from a previous give to this recipient. */
   remembered: boolean;
   changePrice: boolean;
+  /** Whole-carton row: extra loose pieces per size (by variantId), on top of the cartons. */
+  loose: Record<string, number>;
 }
 
 /** Full cartons assemblable from a group's per-size stock. */
@@ -126,6 +131,7 @@ const EMPTY_ITEM: ItemRow = {
   baseUsd: null,
   remembered: false,
   changePrice: false,
+  loose: {},
 };
 
 /** Compute total pieces from cartons + optional extra loose pieces */
@@ -329,6 +335,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
             variantLabel: null,
             groupId: p.groupId ?? null,
             groupVariants: p.groupVariants ?? null,
+            loose: {},
             quantity: '',
             cartonPrice: fromUsd(start.usd),
             agreedUnitPrice: '',
@@ -418,7 +425,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
     setItems((prev) =>
       prev.map((row, idx) =>
         idx === i
-          ? { ...row, productName: value, variantId: null, variantLabel: null, groupId: null, groupVariants: null }
+          ? { ...row, productName: value, variantId: null, variantLabel: null, groupId: null, groupVariants: null, loose: {} }
           : row,
       )
     );
@@ -502,6 +509,17 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
 
   const removeTeamMember = (i: number) => setTeam((prev) => prev.filter((_, idx) => idx !== i));
 
+  // The owner's quantity discount (½ dozen / dozen / carton tiers from Settings).
+  const isOwner = !useAuthStore((st) => st.user?.activeEmployment);
+  const { data: discountTiers } = useQuery({
+    queryKey: QK.quantityDiscounts,
+    queryFn: quantityDiscountsApi.get,
+    enabled: open && isOwner,
+    staleTime: 60_000,
+  });
+  const [applyDiscount, setApplyDiscount] = useState(false);
+  const discountOn = isOwner && applyDiscount && !!discountTiers?.enabled;
+
   const addItem = () => setItems((prev) => [...prev, { ...EMPTY_ITEM }]);
 
   const removeItem = (i: number) =>
@@ -511,6 +529,7 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
     mutationFn: () =>
       consignmentsApi.create({
         debtorUserId: debtor!.id,
+        ...(discountOn ? { applyQuantityDiscount: true } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
         // Optional and free-form: rows left blank are simply not sent.
         ...(() => {
@@ -525,23 +544,24 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
         // mini owes is split across the sizes by their selling-price share.
         items: items.flatMap((it) => {
           if (it.groupId && it.groupVariants) {
-            const cartons = parseInt(it.quantity, 10) || 0;
             const cartonUsd = parseFloat(toUsd(it.cartonPrice)) || 0;
             const totalStd = it.groupVariants.reduce(
               (s, v) => s + parseFloat(v.sellingPrice) * v.piecesPerCarton,
               0,
             );
+            // Each size: the pieces in the cartons + its loose pieces, at the
+            // size's per-piece share of the carton price.
             return it.groupVariants
-              .filter((v) => v.piecesPerCarton > 0)
               .map((v) => ({
                 productName: it.productName.trim(),
                 variantId: v.variantId,
-                quantity: cartons * v.piecesPerCarton,
+                quantity: sizeQty(it, v),
                 agreedUnitPrice: (totalStd > 0
                   ? (cartonUsd * parseFloat(v.sellingPrice)) / totalStd
                   : parseFloat(v.sellingPrice)
                 ).toFixed(4),
-              }));
+              }))
+              .filter((line) => line.quantity > 0);
           }
           return [
             {
@@ -596,6 +616,26 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
     },
   });
 
+  // ── Whole-carton rows: cartons + loose pieces per size ──────────────────
+  const [looseFor, setLooseFor] = useState<number | null>(null);
+  /** Pieces of one size on a carton row: cartons × its carton count + its loose pieces. */
+  const sizeQty = (it: ItemRow, v: ProductVariant): number =>
+    (parseInt(it.quantity, 10) || 0) * v.piecesPerCarton + (it.loose[v.variantId] ?? 0);
+  const looseTotal = (it: ItemRow): number => Object.values(it.loose).reduce((n, q) => n + q, 0);
+  /** A size's price per piece on a carton row (entry currency): its share of the carton price. */
+  const piecePriceOf = (it: ItemRow, v: ProductVariant): number => {
+    const gv = it.groupVariants ?? [];
+    const totalStd = gv.reduce((s2, x) => s2 + parseFloat(x.sellingPrice) * x.piecesPerCarton, 0);
+    return totalStd > 0
+      ? ((parseFloat(it.cartonPrice) || 0) * parseFloat(v.sellingPrice)) / totalStd
+      : parseFloat(fromUsd(v.sellingPrice)) || 0;
+  };
+  /** No size asks for more than its stock. */
+  const groupStockOk = (it: ItemRow): boolean => (it.groupVariants ?? []).every((v) => sizeQty(it, v) <= v.available);
+
+  const updateLoose = (i: number, loose: Record<string, number>): void =>
+    setItems((prev) => prev.map((row, idx) => (idx === i ? { ...row, loose } : row)));
+
   const isBelowCost = (it: ItemRow): boolean => {
     const cost = parseFloat(it.unitCost);
     const sell = parseFloat(it.agreedUnitPrice);
@@ -618,7 +658,12 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
     items.every((it) => {
       if (it.groupId) {
         const cartons = parseInt(it.quantity, 10) || 0;
-        return !!it.productName.trim() && cartons > 0 && parseFloat(it.cartonPrice) > 0;
+        return (
+          !!it.productName.trim() &&
+          (cartons > 0 || looseTotal(it) > 0) &&
+          parseFloat(it.cartonPrice) > 0 &&
+          groupStockOk(it)
+        );
       }
       const totalPcs = getTotalPieces(parseInt(it.quantity, 10), it.piecesPerCarton, it.extraPieces);
       return it.productName.trim() &&
@@ -631,23 +676,35 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
   // uniformly (values in the active entry currency).
   const rowPieces = (it: ItemRow): number => {
     if (it.groupId && it.groupVariants) {
-      const cartons = parseInt(it.quantity, 10) || 0;
-      return cartons * it.groupVariants.reduce((s, v) => s + v.piecesPerCarton, 0);
+      return it.groupVariants.reduce((s, v) => s + sizeQty(it, v), 0);
     }
     return getTotalPieces(parseInt(it.quantity, 10), it.piecesPerCarton, it.extraPieces);
   };
   const rowTotal = (it: ItemRow): number => {
-    if (it.groupId) {
-      const cartons = parseInt(it.quantity, 10) || 0;
-      return cartons * (parseFloat(it.cartonPrice) || 0);
+    if (it.groupId && it.groupVariants) {
+      // = cartons × carton price, plus each loose piece at its size's share.
+      return it.groupVariants.reduce((s, v) => s + sizeQty(it, v) * piecePriceOf(it, v), 0);
     }
     const price = parseFloat(it.agreedUnitPrice) || 0;
     const pieces = getTotalPieces(parseInt(it.quantity, 10), it.piecesPerCarton, it.extraPieces);
     return price > 0 && pieces > 0 ? price * pieces : 0;
   };
+  /** What the owner's quantity discount takes off this row (preview of the API's rule). */
+  const rowDiscount = (it: ItemRow): number => {
+    if (!discountOn) return 0;
+    if (it.groupId && it.groupVariants) {
+      // One line per size (cartons + loose), each at its own tier.
+      return it.groupVariants.reduce((s, v) => {
+        const q = sizeQty(it, v);
+        return s + (q * piecePriceOf(it, v) * givePercent(q, v.piecesPerCarton, discountTiers)) / 100;
+      }, 0);
+    }
+    const pieces = getTotalPieces(parseInt(it.quantity, 10), it.piecesPerCarton, it.extraPieces);
+    return (rowTotal(it) * givePercent(pieces, it.piecesPerCarton, discountTiers)) / 100;
+  };
   const rowHasValue = (it: ItemRow): boolean =>
     it.groupId
-      ? parseInt(it.quantity, 10) > 0 && parseFloat(it.cartonPrice) > 0
+      ? (parseInt(it.quantity, 10) > 0 || looseTotal(it) > 0) && parseFloat(it.cartonPrice) > 0
       : parseFloat(it.agreedUnitPrice) > 0 && parseInt(it.quantity, 10) > 0;
 
   if (!open) return null;
@@ -696,16 +753,6 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
           ) : (
             <UserSearchInput label={t.sendConsignment.debtor} value={debtor} onChange={setDebtor} placeholder={t.userSearch.placeholder} />
           )}
-
-          <div>
-            <label className="block text-xs font-semibold mb-1 uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{t.sendConsignment.note}</label>
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t.sendConsignment.notePlaceholder}
-              className="input"
-            />
-          </div>
 
           <div>
             <div className="flex items-center justify-between mb-2">
@@ -797,6 +844,13 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                           min={ppc && item.showExtraPieces ? '0' : '1'}
                           className="input w-full"
                         />
+                        {item.groupId && item.groupVariants && (
+                          <div className="mt-0.5">
+                            <Button variant="link" type="button" onClick={() => setLooseFor(i)} className="text-xs">
+                              {looseTotal(item) > 0 ? t.loosePieces.edit : `+ ${t.loosePieces.add.toLowerCase()}`}
+                            </Button>
+                          </div>
+                        )}
                         {ppc && (
                           <div className="mt-0.5">
                             {!item.showExtraPieces ? (
@@ -887,24 +941,40 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                               />
                             </div>
                             )}
-                            {cartons > 0 && (
+                            {(cartons > 0 || looseTotal(item) > 0) && (
                               <div className="rounded-lg px-3 py-2 text-xs" style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
-                                {gv.map((v) => {
-                                  const pieces = cartons * v.piecesPerCarton;
-                                  const allocUsd = totalStd > 0 ? (cartonUsd * parseFloat(v.sellingPrice)) / totalStd : parseFloat(v.sellingPrice);
-                                  return (
+                                {cartons > 0 && (
+                                  <div className="flex justify-between py-0.5 font-semibold">
+                                    <span style={{ color: 'var(--foreground)' }}>{cartons} carton{cartons > 1 ? 's' : ''}</span>
+                                    <span style={{ color: 'var(--foreground)' }}>{fmtPrice(fromUsd((cartonUsd * cartons).toFixed(4)))}</span>
+                                  </div>
+                                )}
+                                {/* Only the sizes chosen as loose pieces */}
+                                {gv
+                                  .filter((v) => (item.loose[v.variantId] ?? 0) > 0)
+                                  .map((v) => (
                                     <div key={v.variantId} className="flex justify-between py-0.5">
                                       <span className="capitalize" style={{ color: 'var(--foreground)' }}>
-                                        {v.label}<span style={{ color: 'var(--muted)' }}> · {pieces} pcs</span>
+                                        {v.label}
+                                        <span style={{ color: 'var(--muted)' }}> · {item.loose[v.variantId]} pcs</span>
                                       </span>
-                                      <span style={{ color: 'var(--muted)' }}>owes {fmtPrice(fromUsd(allocUsd.toFixed(4)))}/pc</span>
+                                      <span style={{ color: 'var(--foreground)' }}>
+                                        {fmtPrice(((item.loose[v.variantId] ?? 0) * piecePriceOf(item, v)).toFixed(4))}
+                                      </span>
                                     </div>
-                                  );
-                                })}
-                                <div className="flex justify-between pt-1 mt-1 border-t font-semibold" style={{ borderColor: 'var(--border)' }}>
-                                  <span style={{ color: 'var(--foreground)' }}>{cartons} carton{cartons > 1 ? 's' : ''}</span>
-                                  <span style={{ color: 'var(--success)' }}>{fmtPrice(fromUsd((cartonUsd * cartons).toFixed(4)))}</span>
-                                </div>
+                                  ))}
+                                {looseTotal(item) > 0 && (
+                                  <div className="flex gap-3 pt-1 mt-1 border-t" style={{ borderColor: 'var(--border)' }}>
+                                    <Button variant="link" className="text-xs" onClick={() => setLooseFor(i)}>{t.loosePieces.edit}</Button>
+                                    <Button variant="link" className="text-xs" onClick={() => updateLoose(i, {})}>{t.loosePieces.clear}</Button>
+                                    <span className="ml-auto font-semibold" style={{ color: 'var(--success)' }}>
+                                      {fmtPrice(rowTotal(item).toFixed(4))}
+                                    </span>
+                                  </div>
+                                )}
+                                {!groupStockOk(item) && (
+                                  <p className="mt-1" style={{ color: 'var(--danger)' }}>{t.loosePieces.overStock}</p>
+                                )}
                               </div>
                             )}
                           </div>
@@ -1145,17 +1215,43 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
           </div>
         </div>
 
+        {/* Owner only: the shop's quantity discount on everything given. */}
+        {isOwner && discountTiers?.enabled && (
+          <div className="rounded-xl border px-3 py-2.5 mt-4 flex items-center justify-between gap-3" style={{ borderColor: 'var(--border)' }}>
+            <div>
+              <div className="text-sm font-medium" style={{ color: 'var(--foreground)' }}>{t.giveDiscount.toggle}</div>
+              <div className="text-xs" style={{ color: 'var(--muted)' }}>
+                {t.giveDiscount.hint(
+                  Number(discountTiers.halfDozenPercent),
+                  Number(discountTiers.dozenPercent),
+                  Number(discountTiers.cartonPercent),
+                )}
+              </div>
+            </div>
+            <Switch checked={applyDiscount} onChange={setApplyDiscount} />
+          </div>
+        )}
+
         {/* Grand total */}
         {items.some(rowHasValue) && (
-          <div className="rounded-xl border p-3 mt-4" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }}>
-            <div className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: 'var(--muted)' }}>Summary</div>
+          <div
+            className="rounded-xl p-3.5 mt-4"
+            // Highlighted: the summary is what gets confirmed.
+            style={{
+              background: 'color-mix(in srgb, var(--primary) 9%, var(--card))',
+              border: '1.5px solid color-mix(in srgb, var(--primary) 45%, transparent)',
+              boxShadow: '0 4px 18px -8px color-mix(in srgb, var(--primary) 55%, transparent)',
+            }}
+          >
+            <div className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: 'var(--primary)' }}>Summary</div>
             {items.map((it, i) => {
               if (!rowHasValue(it)) return null;
               const pieces = rowPieces(it);
               const q = parseInt(it.quantity, 10);
               const extra = parseInt(it.extraPieces, 10) || 0;
+              const loose = it.groupId ? looseTotal(it) : 0;
               const cartonword = it.groupId
-                ? `${q} carton${q > 1 ? 's' : ''} (${pieces} pcs)`
+                ? `${q > 0 ? `${q} carton${q > 1 ? 's' : ''}` : ''}${loose > 0 ? `${q > 0 ? ' + ' : ''}${loose} ${t.loosePieces.summary.toLowerCase()}` : ''} (${pieces} pcs)`
                 : it.piecesPerCarton
                 ? `${q > 0 ? `${q} carton${q > 1 ? 's' : ''}` : ''}${extra > 0 ? `${q > 0 ? ' + ' : ''}${extra} pcs` : ''} (${pieces} pcs)`
                 : `${pieces} pcs`;
@@ -1170,6 +1266,14 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                 </div>
               );
             })}
+            {discountOn && items.reduce((s, it) => s + rowDiscount(it), 0) > 0 && (
+              <div className="flex justify-between text-xs pt-1.5 mt-1.5 border-t" style={{ borderColor: 'var(--border)' }}>
+                <span style={{ color: 'var(--foreground)' }}>{t.giveDiscount.discountLine}</span>
+                <span className="font-semibold" style={{ color: 'var(--success)' }}>
+                  − {fmtPrice(items.reduce((s, it) => s + rowDiscount(it), 0).toFixed(4))}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between text-sm font-bold pt-1.5 mt-1.5 border-t" style={{ borderColor: 'var(--border)' }}>
               <span style={{ color: 'var(--foreground)' }}>
                 Grand Total
@@ -1178,11 +1282,42 @@ export function SendConsignmentDialog({ open, onClose, fixedDebtor, heading, sub
                 </span>
               </span>
               <span style={{ color: 'var(--success)' }}>
-                {fmtPrice(items.reduce((s, it) => s + rowTotal(it), 0).toFixed(4))}
+                {fmtPrice(items.reduce((s, it) => s + rowTotal(it) - rowDiscount(it), 0).toFixed(4))}
               </span>
             </div>
           </div>
         )}
+
+        {looseFor !== null && items[looseFor]?.groupVariants && (
+          <LoosePiecesPopup
+            productName={items[looseFor].productName}
+            sizes={items[looseFor].groupVariants!.map((v) => ({
+              variantId: v.variantId,
+              label: v.label,
+              // What's left of this size after the cartons on the row.
+              left: Math.max(0, v.available - (parseInt(items[looseFor].quantity, 10) || 0) * v.piecesPerCarton),
+              inStock: v.available,
+              price: fmtPrice(piecePriceOf(items[looseFor], v).toFixed(4)),
+            }))}
+            initial={items[looseFor].loose}
+            onDone={(loose) => {
+              updateLoose(looseFor, loose);
+              setLooseFor(null);
+            }}
+            onClose={() => setLooseFor(null)}
+          />
+        )}
+
+        {/* Note last, just above the buttons — the main fields stay at the top. */}
+        <div className="mt-4">
+          <label className="block text-xs font-semibold mb-1 uppercase tracking-wide" style={{ color: 'var(--muted)' }}>{t.sendConsignment.note}</label>
+          <input
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t.sendConsignment.notePlaceholder}
+            className="input"
+          />
+        </div>
 
         {error && <p className="mt-3 text-sm" style={{ color: 'var(--danger)' }}>{error}</p>}
 

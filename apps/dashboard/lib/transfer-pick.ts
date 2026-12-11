@@ -8,11 +8,9 @@
  * `POST /branch-transfers` takes — escrow and debt logic is untouched.
  *
  *  - Simple product: cartons × pieces-per-carton + pieces.
- *  - Sized product, "all sizes" (whole): the same amount goes to EVERY size —
- *    N pieces = N of each size (so the most you can type is the smallest size's
- *    stock), N cartons = each size's own per-carton count × N.
- *  - Sized product, "split": tick sizes, pieces only per size (a carton holds
- *    every size, so there is no carton of one size).
+ *  - Sized product: N cartons = each size's own per-carton count × N; N pieces
+ *    = N of EVERY size (so at most the smallest size's stock); plus loose
+ *    pieces of chosen sizes (picked in a popup). Each size gets all three added.
  */
 
 export interface PickSize {
@@ -36,18 +34,18 @@ export interface PickProduct {
   readonly sizes: readonly PickSize[];
 }
 
-export type PickMode = 'whole' | 'split';
-
 export interface PickState {
-  readonly mode: PickMode;
   readonly cartons: string;
+  /** Simple: loose pieces. Sized: the same number of pieces of every size. */
   readonly pieces: string;
-  /** Split mode: ticked sizes and their piece counts, by variantId. */
-  readonly sizeOn: Readonly<Record<string, boolean>>;
-  readonly sizePieces: Readonly<Record<string, string>>;
+  /** Sized only: extra loose pieces of chosen sizes, by variantId. */
+  readonly loose: Readonly<Record<string, number>>;
 }
 
-export const emptyPick = (): PickState => ({ mode: 'whole', cartons: '', pieces: '', sizeOn: {}, sizePieces: {} });
+export const emptyPick = (): PickState => ({ cartons: '', pieces: '', loose: {} });
+
+/** Loose pieces picked across sizes. */
+export const looseCount = (s: PickState): number => Object.values(s.loose).reduce((n, q) => n + (q > 0 ? q : 0), 0);
 
 export type PickIssue =
   | { readonly kind: 'empty'; readonly size?: string }
@@ -117,27 +115,17 @@ export function resolvePick(p: PickProduct, s: PickState): ResolvedPick {
     return done(null);
   }
 
-  if (s.mode === 'split') {
-    const on = p.sizes.filter((z) => s.sizeOn[z.variantId]);
-    if (on.length === 0) return done({ kind: 'noSizes' });
-    for (const z of on) {
-      const q = int(s.sizePieces[z.variantId]);
-      if (q <= 0) return done({ kind: 'empty', size: z.label });
-      if (q > z.available) return done({ kind: 'tooManyPieces', size: z.label, max: z.available });
-      items.push({ productName: p.productName, variantId: z.variantId, quantity: q });
-    }
-    return done(null);
-  }
-
-  // Whole product: the same cartons/pieces apply to every size.
+  // Sized product: cartons and "N of every size" apply to all sizes, then each
+  // size's own loose pieces on top.
   const c = hasCartons(p) ? int(s.cartons) : 0;
   const n = int(s.pieces);
-  if (c === 0 && n === 0) return done({ kind: 'empty' });
+  const extra = (z: PickSize): number => Math.max(0, Math.floor(s.loose[z.variantId] ?? 0));
+  if (c === 0 && n === 0 && looseCount(s) === 0) return done({ kind: 'empty' });
   for (const z of p.sizes) {
-    const q = c * z.piecesPerCarton + n;
+    const q = c * z.piecesPerCarton + n + extra(z);
     if (q > z.available) {
-      if (c === 0) return done({ kind: 'tooManyPieces', size: z.label, max: maxWholePieces(p) });
-      if (n === 0) return done({ kind: 'tooManyCartons', max: maxCartons(p) });
+      if (extra(z) === 0 && c === 0) return done({ kind: 'tooManyPieces', size: z.label, max: maxWholePieces(p) });
+      if (extra(z) === 0 && n === 0) return done({ kind: 'tooManyCartons', max: maxCartons(p) });
       return done({ kind: 'tooManyCombined', size: z.label, max: z.available });
     }
     if (q > 0) items.push({ productName: p.productName, variantId: z.variantId, quantity: q });

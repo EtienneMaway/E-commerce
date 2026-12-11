@@ -29,6 +29,8 @@ export interface SaleLine {
   clientName: string | null;
   clientPhone: string | null;
   receiptId: string | null;
+  /** Rows of one whole-carton sale share this. */
+  cartonSaleId?: string | null;
   rejectedAt: string | null;
   rejectionReason: string | null;
   rejectedBy: { id: string; username: string } | null;

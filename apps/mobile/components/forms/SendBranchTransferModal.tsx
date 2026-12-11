@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput, Pressable } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { branchTransfersApi, custodyApi, inventoryApi, type ProductSummary } from '../../lib/api';
+import { branchTransfersApi, custodyApi, inventoryApi, quantityDiscountsApi, type ProductSummary } from '../../lib/api';
+import { givePercent } from '../../lib/give-discount';
 import { useExchangeRate, useFormatCurrency } from '../../lib/currency';
 import { QK } from '../../lib/query-keys';
 import { Button } from '../ui/Button';
@@ -18,6 +19,7 @@ import {
   fromProductList,
   fromVolumeLines,
   hasCartons,
+  looseCount,
   maxCartons,
   maxWholePieces,
   resolvePick,
@@ -108,6 +110,8 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
   const [toShopId, setToShopId] = useState('');
   const [picks, setPicks] = useState<{ key: string; state: PickState }[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** The product whose loose-pieces panel is open. */
+  const [looseKey, setLooseKey] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
   const [priceEdits, setPriceEdits] = useState<Record<string, GivenEdit>>({});
@@ -163,6 +167,31 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
   const totalUnits = rows.reduce((n, r) => n + r.resolved.units, 0);
   const picked = new Set(picks.map((p) => p.key));
 
+  // The owner's quantity discount: each line gets the tier its own quantity
+  // reaches (preview of the API's rule; the remembered price stays undiscounted).
+  const { data: discountTiers } = useQuery({
+    queryKey: QK.quantityDiscounts,
+    queryFn: quantityDiscountsApi.get,
+    enabled: visible && isOwner,
+    staleTime: 60_000,
+  });
+  const [applyDiscount, setApplyDiscount] = useState(false);
+  const discountOn = isOwner && applyDiscount && !!discountTiers?.enabled;
+  const linePpc = (product: PickProduct, variantId?: string): number =>
+    variantId ? product.sizes.find((z) => z.variantId === variantId)?.piecesPerCarton ?? 0 : product.piecesPerCarton;
+  const totalDiscount = discountOn
+    ? rows.reduce((n, r) => {
+        const price = priceOf(r.product.productName) ?? 0;
+        return (
+          n +
+          r.resolved.items.reduce(
+            (m, it) => m + (price * it.quantity * givePercent(it.quantity, linePpc(r.product, it.variantId), discountTiers)) / 100,
+            0,
+          )
+        );
+      }, 0)
+    : 0;
+
   /** Apply the sheet's selection: keep typed quantities of products still picked. */
   const applyPicker = (keys: string[]): void => {
     setPicks((ps) => {
@@ -201,6 +230,7 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
           return r.resolved.items.map((it) => (givenPrice ? { ...it, givenPrice } : it));
         }),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(discountOn ? { applyQuantityDiscount: true } : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.branchTransfersAll });
@@ -286,7 +316,9 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
         {rows.map(({ key, product: p, state: s, resolved }) => {
           const issue = resolved.issue;
           const show = issue && (tried || (issue.kind !== 'empty' && issue.kind !== 'noSizes'));
-          const whole = p.kind === 'simple' || s.mode === 'whole';
+          const editingLoose = looseKey === key;
+          const c0 = parseInt(s.cartons, 10) || 0;
+          const n0 = parseInt(s.pieces, 10) || 0;
           return (
             <View key={key} className={`bg-card border rounded-2xl p-4 mb-3 ${show ? 'border-danger' : 'border-border'}`}>
               <View className="flex-row justify-between items-start">
@@ -299,76 +331,80 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
                 </TouchableOpacity>
               </View>
 
-              {p.kind === 'group' && (
-                <View className="flex-row bg-surface rounded-full p-1 mt-3 self-start">
-                  {(['whole', 'split'] as const).map((m) => (
-                    <Pressable
-                      key={m}
-                      onPress={() => patch(key, { mode: m })}
-                      className={`px-3.5 py-1.5 rounded-full ${s.mode === m ? 'bg-card' : ''}`}
-                    >
-                      <Text className={`text-xs font-semibold ${s.mode === m ? 'text-text' : 'text-muted'}`}>
-                        {m === 'whole' ? t.branchTransfers.modeWhole : t.branchTransfers.modeSplit}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-
-              {whole ? (
-                <View className="flex-row gap-3 mt-3">
-                  {hasCartons(p) && (
-                    <View className="flex-1">
-                      <Text className="text-muted text-[11px] mb-1">{t.branchTransfers.cartons}</Text>
-                      <TextInput value={s.cartons} onChangeText={(v) => patch(key, { cartons: digits(v) })} keyboardType="number-pad" placeholder="0" placeholderTextColor={brand.mutedSubtle} className={field} />
-                    </View>
-                  )}
+              <View className="flex-row gap-3 mt-3">
+                {hasCartons(p) && (
                   <View className="flex-1">
-                    <Text className="text-muted text-[11px] mb-1">{t.branchTransfers.pieces}</Text>
-                    <TextInput value={s.pieces} onChangeText={(v) => patch(key, { pieces: digits(v) })} keyboardType="number-pad" placeholder="0" placeholderTextColor={brand.mutedSubtle} className={field} />
+                    <Text className="text-muted text-[11px] mb-1">{t.branchTransfers.cartons}</Text>
+                    <TextInput value={s.cartons} onChangeText={(v) => patch(key, { cartons: digits(v) })} keyboardType="number-pad" placeholder="0" placeholderTextColor={brand.mutedSubtle} className={field} />
                   </View>
+                )}
+                <View className="flex-1">
+                  <Text className="text-muted text-[11px] mb-1">
+                    {p.kind === 'group' ? t.branchTransfers.piecesEachSize : t.branchTransfers.pieces}
+                  </Text>
+                  <TextInput value={s.pieces} onChangeText={(v) => patch(key, { pieces: digits(v) })} keyboardType="number-pad" placeholder="0" placeholderTextColor={brand.mutedSubtle} className={field} />
                 </View>
-              ) : (
-                <View className="mt-3">
-                  <Text className="text-muted text-[11px] mb-2">{t.branchTransfers.splitHint}</Text>
+              </View>
+
+              {/* Loose pieces of chosen sizes, on top of the cartons */}
+              {p.kind === 'group' && !editingLoose && (
+                <TouchableOpacity onPress={() => setLooseKey(key)} className="mt-2 self-start" hitSlop={6}>
+                  <Text className="text-primary text-[13px] font-semibold">
+                    {looseCount(s) > 0 ? t.loosePieces.edit : `+ ${t.loosePieces.add.toLowerCase()}`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {p.kind === 'group' && editingLoose && (
+                <View className="mt-3 bg-surface rounded-xl p-3">
+                  <Text className="text-text text-sm font-semibold">{t.loosePieces.add}</Text>
+                  <Text className="text-muted text-[11px] mb-2">{t.loosePieces.hintBranch}</Text>
                   {p.sizes.map((z) => {
-                    const on = !!s.sizeOn[z.variantId];
+                    const left = Math.max(0, z.available - c0 * z.piecesPerCarton - n0);
+                    const q = s.loose[z.variantId] ?? 0;
+                    const bad = q > left;
                     return (
-                      <View key={z.variantId} className="flex-row items-center gap-3 mb-2">
-                        <Pressable
-                          onPress={() => patch(key, { sizeOn: { ...s.sizeOn, [z.variantId]: !on } })}
-                          className="flex-row items-center gap-3 flex-1"
-                        >
-                          <View className={`w-5 h-5 rounded-md items-center justify-center border ${on ? 'bg-primary border-primary' : 'border-muted-subtle'}`}>
-                            {on && <Icon name="check" size={13} color="#FFFFFF" />}
-                          </View>
-                          <Text className="text-text text-sm">
-                            {z.label} <Text className="text-muted text-xs">· {t.branchTransfers.availPieces(z.available)}</Text>
+                      <View key={z.variantId} className="flex-row items-center mb-2">
+                        <View className="flex-1 mr-3">
+                          <Text className="text-text text-sm capitalize">{z.label}</Text>
+                          <Text className={`text-[11px] ${bad ? 'text-danger' : 'text-muted'}`}>
+                            {t.loosePieces.inStock(z.available)}
+                            {left !== z.available ? ` · ${t.loosePieces.left(left)}` : ''}
                           </Text>
-                        </Pressable>
+                        </View>
                         <TextInput
-                          value={s.sizePieces[z.variantId] ?? ''}
-                          editable={on}
-                          onChangeText={(v) => patch(key, { sizePieces: { ...s.sizePieces, [z.variantId]: digits(v) } })}
+                          value={q > 0 ? String(q) : ''}
+                          onChangeText={(v) => patch(key, { loose: { ...s.loose, [z.variantId]: parseInt(digits(v), 10) || 0 } })}
                           keyboardType="number-pad"
-                          placeholder={t.branchTransfers.pieces}
+                          placeholder="0"
                           placeholderTextColor={brand.mutedSubtle}
-                          className={`${field} w-24 ${on ? '' : 'opacity-40'}`}
+                          className={`${field} w-20 ${bad ? 'border-danger' : ''}`}
                         />
                       </View>
                     );
                   })}
+                  <TouchableOpacity onPress={() => setLooseKey(null)} className="self-end mt-1 bg-primary rounded-full px-4 py-2">
+                    <Text className="text-white text-[13px] font-semibold">{t.loosePieces.done}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+              {p.kind === 'group' && !editingLoose && looseCount(s) > 0 && (
+                <View className="mt-2 bg-surface rounded-xl px-3 py-2">
+                  {p.sizes
+                    .filter((z) => (s.loose[z.variantId] ?? 0) > 0)
+                    .map((z) => (
+                      <View key={z.variantId} className="flex-row justify-between py-0.5">
+                        <Text className="text-text text-[13px] capitalize">{z.label}</Text>
+                        <Text className="text-muted text-[13px]">{s.loose[z.variantId]} pcs</Text>
+                      </View>
+                    ))}
+                  <TouchableOpacity onPress={() => patch(key, { loose: {} })} className="self-start mt-1" hitSlop={6}>
+                    <Text className="text-danger text-[12px] font-semibold">{t.loosePieces.clear}</Text>
+                  </TouchableOpacity>
                 </View>
               )}
 
               {!issue && resolved.units > 0 ? (
-                <Text className="text-primary text-[12px] mt-2">
-                  {p.kind === 'group' && s.mode === 'whole'
-                    ? `${t.branchTransfers.eachGets}: ${resolved.items
-                        .map((it) => `${p.sizes.find((z) => z.variantId === it.variantId)?.label} ${it.quantity}`)
-                        .join(' · ')}`
-                    : t.branchTransfers.willSend(resolved.units)}
-                </Text>
+                <Text className="text-primary text-[12px] mt-2">{t.branchTransfers.willSend(resolved.units)}</Text>
               ) : null}
               {show && issue ? <Text className="text-danger text-[12px] font-semibold mt-2">{issueText(t, issue)}</Text> : null}
 
@@ -389,13 +425,29 @@ export function SendBranchTransferModal({ visible, isOwner, onClose }: Props) {
             </View>
           );
         })}
+        {isOwner && discountTiers?.enabled && (
+          <View className="flex-row items-center justify-between bg-card border border-border rounded-2xl px-4 py-3 mb-3">
+            <View className="flex-1 mr-3">
+              <Text className="text-text text-sm font-semibold">{t.giveDiscount.toggle}</Text>
+              <Text className="text-muted text-xs mt-0.5">
+                {t.giveDiscount.hint(
+                  Number(discountTiers.halfDozenPercent),
+                  Number(discountTiers.dozenPercent),
+                  Number(discountTiers.cartonPercent),
+                )}
+              </Text>
+            </View>
+            <Toggle value={applyDiscount} onChange={setApplyDiscount} accessibilityLabel={t.giveDiscount.toggle} />
+          </View>
+        )}
         {totalUnits > 0 && (
           <Text className="text-muted text-xs text-right mb-5">
             {t.branchTransfers.totalUnits(totalUnits)}
+            {totalDiscount > 0 ? ` · ${t.giveDiscount.discountLine} − ${fmt(totalDiscount, 0)}` : ''}
             {toShopId && rows.every((r) => priceOf(r.product.productName) != null)
               ? ` · ${t.branchTransfers.givenTotalOwes(
                   toName,
-                  fmt(rows.reduce((n, r) => n + (priceOf(r.product.productName) ?? 0) * r.resolved.units, 0), 0),
+                  fmt(rows.reduce((n, r) => n + (priceOf(r.product.productName) ?? 0) * r.resolved.units, 0) - totalDiscount, 0),
                 )}`
               : ''}
           </Text>

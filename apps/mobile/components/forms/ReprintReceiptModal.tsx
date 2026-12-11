@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsOnline } from '../../lib/connectivity';
 import { useOfflineStore } from '../../store/offline.store';
 import { pendingReceiptItems } from '../../lib/offline-receipt';
+import { saleRowsToReceiptLines } from '../../lib/receipt-lines';
 import { QK } from '../../lib/query-keys';
 import { salesApi, inventoryApi } from '../../lib/api';
 import { useExchangeRate } from '../../lib/currency';
@@ -41,6 +42,10 @@ interface SaleRow {
   clientPhone?: string | null;
   receiptId?: string | null;
   actor?: { id: string; username: string } | null;
+  /** Price before a discount (per piece; per CARTON on a carton sale). */
+  originalUnitPrice?: string | null;
+  /** Rows of one whole-carton sale share this — reprinted as one carton line. */
+  cartonSaleId?: string | null;
 }
 
 /** A receipt still in the offline queue (not synced yet). */
@@ -121,6 +126,14 @@ export function ReprintReceiptModal({ source, pending, onClose }: Props) {
     }
     return m;
   }, [products]);
+  // Pieces of each size in a carton of a multi-size product, "product|size".
+  const sizePpcMap = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of (products as { productName: string; variants?: { label: string; piecesPerCarton: number }[] }[] | undefined) ?? []) {
+      for (const v of p.variants ?? []) m.set(`${p.productName}|${v.label}`, v.piecesPerCarton);
+    }
+    return m;
+  }, [products]);
 
   // Sibling rows from the API. When no receiptId, fall back to the trigger
   // row only — keeps legacy sales (pre-receiptId migration) reprintable as
@@ -143,17 +156,11 @@ export function ReprintReceiptModal({ source, pending, onClose }: Props) {
   const receiptData: ReceiptData | null = useMemo(() => {
     if (rows.length === 0 && queued.length === 0) return null;
     const rate = parseFloat(exchangeRate) || 1;
-    const serverItems: ReceiptItem[] = rows.map((r) => {
-      const unitFc = parseFloat(r.salePrice) * rate;
-      return {
-        // Sized rows carry the size on the sale itself — print it, otherwise a
-        // reprint of "shoes · 42" and "shoes · 44" is two identical lines.
-        productName: r.variantLabel ? `${r.productName} · ${r.variantLabel}` : r.productName,
-        qty: r.qtySold,
-        unitPriceFc: unitFc,
-        totalFc: unitFc * r.qtySold,
-        piecesPerCarton: ppcMap.get(r.productName) ?? null,
-      };
+    // Carton sales regroup into one carton line; discounts come from the
+    // price before the discount stored on each sale.
+    const serverItems: ReceiptItem[] = saleRowsToReceiptLines(rows, rate, {
+      product: (n) => ppcMap.get(n) ?? null,
+      size: (n, label) => sizePpcMap.get(`${n}|${label}`) ?? null,
     });
     const items = [...serverItems, ...pendingReceiptItems(queued, rate, (n) => ppcMap.get(n) ?? null)];
     if (items.length === 0) return null;
@@ -188,7 +195,7 @@ export function ReprintReceiptModal({ source, pending, onClose }: Props) {
       clientName: clientName ?? undefined,
       clientPhone: clientPhone ?? undefined,
     };
-  }, [rows, queued, ppcMap, exchangeRate, user, source, receiptId]);
+  }, [rows, queued, ppcMap, sizePpcMap, exchangeRate, user, source, receiptId]);
 
   // Reset the printing flag when the modal closes.
   useEffect(() => {
