@@ -32,6 +32,7 @@ import {
   SupplierDebt,
   User,
 } from '../entities';
+import { givenGoodsPrices, landingPrices } from '../inventory/remembered-prices';
 import { CreateConsignmentDto } from './dto/create-consignment.dto';
 import { ListConsignmentsDto } from './dto/list-consignments.dto';
 import { pageWindow, toPaginated, type Paginated } from '../common/pagination';
@@ -609,6 +610,10 @@ export class ConsignmentsService {
         // Debtor-side CONSIGNED_IN entry — actor is whoever confirmed. Carries
         // the consignment's locked rate so a mini recipient converts this lot's
         // USD figures to FC at the give-time rate, not the live one.
+        // Starts at the last selling price the recipient set on this product
+        // (kept even when it's at or below the new agreed price — prices are
+        // agreed in person; the app warns instead), else the agreed price.
+        const remembered = await givenGoodsPrices(manager, request.debtorId, item.productName);
         const debtorEntry = manager.create(InventoryEntry, {
           ownerId: request.debtorId,
           ...debtorSide,
@@ -617,7 +622,7 @@ export class ConsignmentsService {
           groupId: item.groupId,
           variantId: item.variantId,
           unitCost: item.agreedUnitPrice,
-          sellingPrice: item.agreedUnitPrice,
+          ...landingPrices(remembered, item, { floorAtAgreed: ctx.tier !== 'OWNER' }),
           category: null,
           quantityOriginal: item.quantity,
           quantityRemaining: item.quantity,

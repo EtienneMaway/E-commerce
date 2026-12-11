@@ -8,6 +8,9 @@ export const QK = {
   // Infinite (paged) history. The `pages` marker keeps it apart from the old
   // single-page entries an older build persisted under salesHistory(filters).
   salesHistoryPages: (filters: object) => ['sales', 'history', { ...filters, pages: true }] as const,
+  // The receipt list (one row per receipt) — its own key: rows have a new shape.
+  salesReceiptPages: (filters: object) => ['sales', 'history', { ...filters, receipts: true }] as const,
+  salesReceipt: (receiptId: string) => ['sales', 'receipt', receiptId] as const,
   topProducts: (filters?: object) => ['sales', 'top-products', filters ?? {}] as const,
   dashboard: ['dashboard', 'summary'] as const,
   /** Composite home payload — replaces 5 separate calls. See dashboardApi.home. */

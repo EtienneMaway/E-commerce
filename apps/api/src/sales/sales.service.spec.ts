@@ -274,7 +274,7 @@ describe('SalesService.recordSale — whole-carton sale', () => {
     expect(savedSales).toHaveLength(2);
   });
 
-  it('still fires the carton guard when a mini sells strictly below its assigned total cost', async () => {
+  it('refuses a mini selling a carton below its assigned total cost — only the owner may', async () => {
     const small: Lot = { id: 'e-s', variantId: 'v-s', source: InventorySource.PERSONAL, unitCost: '2.0000', quantityRemaining: 30 };
     const large: Lot = { id: 'e-l', variantId: 'v-l', source: InventorySource.PERSONAL, unitCost: '4.0000', quantityRemaining: 25 };
     const { service } = build({
@@ -289,8 +289,9 @@ describe('SalesService.recordSale — whole-carton sale', () => {
         groupId: 'g1',
         cartonQty: 1,
         salePrice: '100.0000',
+        confirmedOverride: true, // confirming does not get past it
       } as never),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    ).rejects.toThrow('Only the owner can sell below the buying or agreed price');
   });
 
   it('rejects when a size cannot cover the carton composition', async () => {
@@ -517,7 +518,7 @@ describe('SalesService.recordSale — price guard floor (mini vs owner)', () => 
     expect(savedSales).toHaveLength(1);
   });
 
-  it('still fires the guard when a mini sells strictly below their assigned price', async () => {
+  it('refuses a mini selling below their assigned price — only the owner may', async () => {
     const { service } = build({
       id: 'e1',
       productName: 'shoes',
@@ -531,6 +532,22 @@ describe('SalesService.recordSale — price guard floor (mini vs owner)', () => 
         productName: 'shoes',
         qtySold: 2,
         salePrice: '9.0000',
+        confirmedOverride: true, // confirming does not get past it
+      } as never),
+    ).rejects.toThrow('Only the owner can sell below the buying or agreed price');
+  });
+
+  it('refuses a full employee selling below cost, but still prompts at exactly cost', async () => {
+    const lot = { id: 'e1', productName: 'shoes', source: InventorySource.PERSONAL, unitCost: '10.0000', quantityRemaining: 20 };
+    const employee = { ...miniCtx, tier: 'FULL_EMPLOYEE' as const };
+    await expect(
+      build({ ...lot }).service.recordSale(employee as never, {
+        productName: 'shoes', qtySold: 1, salePrice: '9.0000', confirmedOverride: true,
+      } as never),
+    ).rejects.toThrow('Only the owner can sell below the buying or agreed price');
+    await expect(
+      build({ ...lot }).service.recordSale(employee as never, {
+        productName: 'shoes', qtySold: 1, salePrice: '10.0000',
       } as never),
     ).rejects.toBeInstanceOf(UnprocessableEntityException);
   });
@@ -579,7 +596,7 @@ describe('SalesService.recordSale — price guard floor (mini vs owner)', () => 
     expect(savedSales).toHaveLength(1);
   });
 
-  it('still fires the guard when a mini sells a specific size strictly below its assigned price', async () => {
+  it('refuses a mini selling a size below its assigned price — only the owner may', async () => {
     const { service } = build(
       {
         id: 'e1',
@@ -598,8 +615,9 @@ describe('SalesService.recordSale — price guard floor (mini vs owner)', () => 
         variantId: 'v-1',
         qtySold: 2,
         salePrice: '9.0000',
+        confirmedOverride: true, // confirming does not get past it
       } as never),
-    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    ).rejects.toThrow('Only the owner can sell below the buying or agreed price');
   });
 });
 

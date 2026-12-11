@@ -7,9 +7,9 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import Decimal from 'decimal.js';
-import { ProductPrice } from '../entities';
+import { InventoryEntry, InventorySource, ProductPrice } from '../entities';
 import { ActorContext } from '../common/types/actor-context';
-import { readScope, writeScope } from '../common/shop-scope';
+import { holderColumnsCond, readScope, writeScope } from '../common/shop-scope';
 
 export interface PriceCheckResult {
   /** The price the action will actually be recorded at (after capping). */
@@ -158,14 +158,36 @@ export class PricingService {
     });
     if (existing) {
       existing.unitPrice = new Decimal(unitPrice).toFixed(4);
-      return this.repo.save(existing);
+      const saved = await this.repo.save(existing);
+      await this.repriceShelf(ctx, normalized, saved.unitPrice);
+      return saved;
     }
     const created = this.repo.create({
       ...writeScope(ctx),
       productName: normalized,
       unitPrice: new Decimal(unitPrice).toFixed(4),
     });
-    return this.repo.save(created);
+    const saved = await this.repo.save(created);
+    await this.repriceShelf(ctx, normalized, saved.unitPrice);
+    return saved;
+  }
+
+  /**
+   * The standard price IS the remembered selling price: a change moves the
+   * unsold own stock of the product (PERSONAL/SUPPLIER, simple products) to it,
+   * like a size's price edit does. Sales already made keep their price.
+   */
+  private async repriceShelf(ctx: ActorContext, productName: string, price: string): Promise<void> {
+    await this.repo.manager
+      .createQueryBuilder()
+      .update(InventoryEntry)
+      .set({ sellingPrice: price })
+      .where(...holderColumnsCond(ctx))
+      .andWhere('LOWER(product_name) = :name', { name: productName })
+      .andWhere('variant_id IS NULL')
+      .andWhere('quantity_remaining > 0')
+      .andWhere('source IN (:...sources)', { sources: [InventorySource.PERSONAL, InventorySource.SUPPLIER] })
+      .execute();
   }
 
   async update(
@@ -179,7 +201,9 @@ export class PricingService {
       throw new ConflictException('Unit price must be greater than zero');
     }
     row.unitPrice = new Decimal(unitPrice).toFixed(4);
-    return this.repo.save(row);
+    const saved = await this.repo.save(row);
+    await this.repriceShelf(ctx, saved.productName, saved.unitPrice);
+    return saved;
   }
 
   async remove(ctx: ActorContext, id: string): Promise<void> {

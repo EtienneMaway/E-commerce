@@ -626,7 +626,51 @@ export const salesApi = {
     body?: { reason?: string },
     config?: RequestOverrides,
   ) => api.post(`/sales/${saleId}/reject`, body ?? {}, config).then((r) => r.data),
+
+  /** Sales history, one row per receipt. `q` matches product, client name/phone or receipt number. */
+  receipts: (params?: {
+    period?: string;
+    page?: number;
+    limit?: number;
+    q?: string;
+    status?: 'active' | 'rejected' | 'all';
+  }): Promise<ReceiptsPage> => api.get('/sales/receipts', { params }).then((r) => r.data),
+
+  /** Every line of one receipt (live and voided), for the receipt sheet. */
+  receipt: (receiptId: string) =>
+    api.get(`/sales/receipts/${encodeURIComponent(receiptId)}`).then((r) => r.data),
+
+  /** Reject a whole receipt in one transaction (idempotent — safe to replay). */
+  rejectReceipt: (receiptId: string, body?: { reason?: string }, config?: RequestOverrides) =>
+    api.post(`/sales/receipts/${encodeURIComponent(receiptId)}/reject`, body ?? {}, config).then((r) => r.data),
 };
+
+/** One receipt in the sales list. Money is USD (strings), like sale rows. */
+export interface ReceiptSummary {
+  receiptId: string;
+  shopId: string;
+  /** What was bought, e.g. "oil, rice · large". */
+  products: string;
+  date: string;
+  clientName: string | null;
+  clientPhone: string | null;
+  actor: { id: string; username: string } | null;
+  lines: number;
+  pieces: number;
+  total: string;
+  profit: string;
+  voidedLines: number;
+  rejectedAt: string | null;
+  rejectionReason: string | null;
+  rejectedBy: { id: string; username: string } | null;
+}
+
+export interface ReceiptsPage {
+  [k: string]: unknown;
+  data: ReceiptSummary[];
+  total: number;
+  totals?: { revenue: string; profit: string };
+}
 
 // ─── Payments ──────────────────────────────────────────────────────────────
 

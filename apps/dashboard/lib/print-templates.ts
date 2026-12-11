@@ -75,6 +75,37 @@ function productBlocksHtml(items: PrintItem[], fmt: (v: string | number) => stri
     .join('')}</div>`;
 }
 
+/**
+ * Customer sale receipt: only what was bought and at what price — "N ctn ×
+ * price" and/or "N pcs × price", no carton size or per-piece breakdown. Reports
+ * (consignments, external contacts) keep `productBlocksHtml`. A sale record
+ * doesn't keep how it was entered, so full cartons + remaining pieces are
+ * worked out from the quantity.
+ */
+function saleBlocksHtml(items: PrintItem[], fmt: (v: string | number) => string, labels?: Partial<ItemLabels>): string {
+  const L = { ...DEFAULT_ITEM_LABELS, ...labels };
+  return `<div class="items">${items
+    .map((it, i) => {
+      const unit = parseFloat(it.unitPrice) || 0;
+      const amount = it.amount ?? (unit * it.quantity).toFixed(4);
+      const ppc = it.piecesPerCarton && it.piecesPerCarton > 0 ? it.piecesPerCarton : 0;
+      const cartons = ppc ? Math.floor(it.quantity / ppc) : 0;
+      const pieces = ppc ? it.quantity % ppc : it.quantity;
+      const lines: string[] = [];
+      if (cartons > 0) lines.push(`${cartons} ${L.ctn} &times; <b>${fmt((unit * ppc).toFixed(4))}</b>`);
+      if (pieces > 0 || lines.length === 0) lines.push(`${pieces} ${L.pcs} &times; <b>${fmt(it.unitPrice)}</b>`);
+      return `<div class="item">
+        <div class="item-head">
+          <span class="item-no">${i + 1}</span>
+          <span class="item-name">${esc(cap(it.productName))}${it.sizeLabel ? ` <span class="muted">— ${esc(it.sizeLabel)}</span>` : ''}</span>
+          <span class="item-amt">${fmt(amount)}</span>
+        </div>
+        ${lines.map((l) => `<div class="item-sub">${l}</div>`).join('')}
+      </div>`;
+    })
+    .join('')}</div>`;
+}
+
 /* ── Types for each template ───────────────────────────────────────────── */
 
 export interface ConsignmentPrintData {
@@ -142,6 +173,8 @@ export interface SaleReceiptPrintData {
     sizeLabel?: string | null;
   }[];
   date: string;
+  /** Printed under the title, e.g. "Receipt R7K2-9QXA". */
+  receiptId?: string | null;
   formatCurrency: (v: string | number) => string;
   t: {
     items?: Partial<ItemLabels>;
@@ -154,6 +187,7 @@ export interface SaleReceiptPrintData {
     grandTotal: string;
     cartonPrice: string;
     pcsPerCarton: string;
+    receiptNo?: string;
   };
 }
 
@@ -402,7 +436,7 @@ export function saleReceiptHtml(data: SaleReceiptPrintData): string {
     (s, it) => s + parseFloat(it.salePrice) * it.qtySold,
     0,
   );
-  const blocks = productBlocksHtml(
+  const blocks = saleBlocksHtml(
     data.items.map((it) => ({
       productName: it.productName,
       sizeLabel: it.sizeLabel,
@@ -424,7 +458,7 @@ export function saleReceiptHtml(data: SaleReceiptPrintData): string {
 
   return buildDocumentHtml({
     title: data.t.title,
-    subtitle: fmtDate(data.date),
+    subtitle: data.receiptId ? `${esc(data.t.receiptNo ?? 'Receipt')} ${esc(data.receiptId)} · ${fmtDate(data.date)}` : fmtDate(data.date),
     bodyHtml,
   });
 }

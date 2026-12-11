@@ -7,7 +7,11 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsOnline } from '../../lib/connectivity';
+import { useOfflineStore } from '../../store/offline.store';
+import { pendingReceiptItems } from '../../lib/offline-receipt';
+import { QK } from '../../lib/query-keys';
 import { salesApi, inventoryApi } from '../../lib/api';
 import { useExchangeRate } from '../../lib/currency';
 import { useT } from '../../lib/i18n';
@@ -39,11 +43,20 @@ interface SaleRow {
   actor?: { id: string; username: string } | null;
 }
 
+/** A receipt still in the offline queue (not synced yet). */
+export interface PendingReprint {
+  receiptId: string | null;
+  /** Queue ids — used when the sales carry no receipt number. */
+  ids: string[];
+}
+
 interface Props {
   /** The sale row the user tapped. Drives the lookup — if it carries a
    *  receiptId, we fetch all sibling rows to reconstruct the full original
    *  receipt; otherwise we reprint just this single row. */
   source: SaleRow | null;
+  /** Reprint sales that haven't synced yet, built from the offline queue. */
+  pending?: PendingReprint | null;
   onClose: () => void;
 }
 
@@ -56,7 +69,7 @@ interface Props {
  * "3 cartons × 24 pcs + 2 pcs" line, but the carton-tier price line still
  * renders when the product has a known `piecesPerCarton`.
  */
-export function ReprintReceiptModal({ source, onClose }: Props) {
+export function ReprintReceiptModal({ source, pending, onClose }: Props) {
   const brand = useBrand();
   const t = useT();
   const user = useAuthStore((s) => s.user);
@@ -65,13 +78,31 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
 
   // If the source carries a receiptId we fetch all siblings to rebuild the
   // multi-item receipt. Without one we reprint just the tapped row.
-  const receiptId = source?.receiptId ?? null;
+  const open = !!source || !!pending;
+  const receiptId = source?.receiptId ?? pending?.receiptId ?? null;
+  const online = useIsOnline();
+  const qc = useQueryClient();
   const { data: siblings, isLoading } = useQuery({
     queryKey: ['sales', 'by-receipt', receiptId],
     queryFn: () => salesApi.byReceipt(receiptId!),
-    enabled: !!receiptId && !!source,
+    // Offline there's nothing to ask: use the saved copy and the queue below.
+    enabled: !!receiptId && open && online,
     staleTime: 30_000,
+    retry: false,
   });
+
+  // Sales of this receipt still waiting to sync — printable before they reach
+  // the server (and the rest of a half-synced receipt).
+  const pendingSales = useOfflineStore((st) => st.pendingSales);
+  const queued = useMemo(
+    () =>
+      open
+        ? pendingSales.filter((p) =>
+            receiptId ? p.receiptId === receiptId : (pending?.ids ?? []).includes(p.id),
+          )
+        : [],
+    [open, pendingSales, receiptId, pending],
+  );
 
   // Product list for piecesPerCarton lookup — used so the reprint can render
   // the "X FC / ctn (N pcs)" line even though SaleTransaction doesn't carry
@@ -80,7 +111,7 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
   const { data: products } = useQuery({
     queryKey: ['inventory', 'products'],
     queryFn: () => inventoryApi.listProducts(),
-    enabled: !!source,
+    enabled: open,
     staleTime: 5 * 60_000,
   });
   const ppcMap = useMemo(() => {
@@ -96,13 +127,23 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
   // single-item receipts.
   const rows: SaleRow[] = useMemo(() => {
     if (receiptId && Array.isArray(siblings)) return siblings as SaleRow[];
+    // Offline (or the lookup failed): the copy saved when the receipt was
+    // last opened, else the tapped row alone.
+    if (receiptId) {
+      const saved =
+        (qc.getQueryData(['sales', 'by-receipt', receiptId]) as SaleRow[] | undefined) ??
+        (qc.getQueryData(QK.salesReceipt(receiptId)) as (SaleRow & { rejectedAt?: string | null })[] | undefined)?.filter(
+          (r) => !r.rejectedAt,
+        );
+      if (saved?.length) return saved;
+    }
     return source ? [source] : [];
-  }, [receiptId, siblings, source]);
+  }, [receiptId, siblings, source, qc]);
 
   const receiptData: ReceiptData | null = useMemo(() => {
-    if (rows.length === 0) return null;
+    if (rows.length === 0 && queued.length === 0) return null;
     const rate = parseFloat(exchangeRate) || 1;
-    const items: ReceiptItem[] = rows.map((r) => {
+    const serverItems: ReceiptItem[] = rows.map((r) => {
       const unitFc = parseFloat(r.salePrice) * rate;
       return {
         // Sized rows carry the size on the sale itself — print it, otherwise a
@@ -114,6 +155,8 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
         piecesPerCarton: ppcMap.get(r.productName) ?? null,
       };
     });
+    const items = [...serverItems, ...pendingReceiptItems(queued, rate, (n) => ppcMap.get(n) ?? null)];
+    if (items.length === 0) return null;
     const grandTotalFc = items.reduce((sum, it) => sum + it.totalFc, 0);
 
     // The sales list is scoped to the selected branch, so the branch in use is
@@ -125,16 +168,19 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
     const sellerName = firstActor ? undefined : user?.name ?? undefined;
     const sellerUsername = firstActor?.username ?? user?.username;
 
-    const clientName = rows.find((r) => r.clientName)?.clientName ?? undefined;
-    const clientPhone = rows.find((r) => r.clientPhone)?.clientPhone ?? undefined;
+    const clientName =
+      rows.find((r) => r.clientName)?.clientName ?? queued.find((q) => q.clientName)?.clientName ?? undefined;
+    const clientPhone =
+      rows.find((r) => r.clientPhone)?.clientPhone ?? queued.find((q) => q.clientPhone)?.clientPhone ?? undefined;
     const receiptIdent =
-      rows.find((r) => r.receiptId)?.receiptId ?? source?.id.slice(0, 6).toUpperCase();
+      rows.find((r) => r.receiptId)?.receiptId ?? receiptId ?? source?.id.slice(0, 6).toUpperCase();
+    const when = rows[0]?.date ?? queued[0]?.recordedAt ?? new Date().toISOString();
 
     return {
       items,
       grandTotalFc,
       markupPct: 0,
-      date: new Date(rows[0].date).toLocaleString('fr-CD'),
+      date: new Date(when).toLocaleString('fr-CD'),
       ...identity,
       sellerName,
       sellerUsername,
@@ -142,14 +188,14 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
       clientName: clientName ?? undefined,
       clientPhone: clientPhone ?? undefined,
     };
-  }, [rows, ppcMap, exchangeRate, user, source]);
+  }, [rows, queued, ppcMap, exchangeRate, user, source, receiptId]);
 
   // Reset the printing flag when the modal closes.
   useEffect(() => {
-    if (!source) setPrinting(false);
-  }, [source]);
+    if (!open) setPrinting(false);
+  }, [open]);
 
-  if (!source) return null;
+  if (!open) return null;
 
   const handlePrint = async () => {
     if (!receiptData) return;
@@ -184,16 +230,19 @@ export function ReprintReceiptModal({ source, onClose }: Props) {
             {t.sales.reprintTitle}
           </Text>
           <Text className="text-muted text-xs mb-3">
-            {formatDate(source.date)}
+            {formatDate(source?.date ?? queued[0]?.recordedAt ?? new Date().toISOString())}
+            {queued.length > 0 ? ` · ${t.sales.pendingSyncBadge}` : ''}
           </Text>
 
-          {isLoading ? (
+          {isLoading && online ? (
             <View className="items-center py-8">
               <ActivityIndicator color={brand.primary} />
               <Text className="text-muted text-sm mt-2">
                 {t.sales.reprintLoading}
               </Text>
             </View>
+          ) : !receiptData ? (
+            <Text className="text-muted text-sm text-center py-8">{t.sales.reprintNeedsConnection}</Text>
           ) : (
             <ScrollView className="max-h-72 mb-3">
               {/* Client info */}

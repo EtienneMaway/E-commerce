@@ -29,6 +29,7 @@ type ResourceType = ActivityLogEntry['resourceType'];
 
 const TYPE_COLORS: Record<ActivityLogType, { bg: string; fg: string }> = {
   SALE: { bg: 'rgba(16,185,129,0.15)', fg: '#10B981' },
+  SALE_REJECTED: { bg: 'rgba(239,68,68,0.15)', fg: '#EF4444' },
   CONSIGNMENT: { bg: 'rgba(59,130,246,0.15)', fg: '#3B82F6' },
   EXTERNAL_PRODUCT_OUT: { bg: 'rgba(245,158,11,0.15)', fg: '#F59E0B' },
   EXTERNAL_PAYMENT_IN: { bg: 'rgba(16,185,129,0.15)', fg: '#10B981' },

@@ -14,6 +14,8 @@ export const QK = {
   productGroups: ['product-groups'] as const,
   productGroup: (id: string) => ['product-groups', id] as const,
   salesHistory: (filters?: object) => ['sales', 'history', filters ?? {}] as const,
+  salesReceipts: (filters?: object) => ['sales', 'history', { ...(filters ?? {}), receipts: true }] as const,
+  salesReceipt: (receiptId: string) => ['sales', 'receipt', receiptId] as const,
   topProducts: (filters?: object) => ['sales', 'top-products', filters ?? {}] as const,
   salesProfitSummary: (filters?: object) => ['sales', 'profit-summary', filters ?? {}] as const,
   dashboardProfitSummary: (filters?: object) => ['dashboard', 'profit-summary', filters ?? {}] as const,

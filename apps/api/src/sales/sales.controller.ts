@@ -19,6 +19,7 @@ import { SalesService } from './sales.service';
 import { RecordSaleDto } from './dto/record-sale.dto';
 import { UpdateSaleClientDto } from './dto/update-sale-client.dto';
 import { RejectSaleDto } from './dto/reject-sale.dto';
+import { ReceiptsFilterDto, ReceiptsPage } from './dto/receipts.dto';
 import { AmendSaleDto } from './dto/amend-sale.dto';
 import {
   SalesFilterDto,
@@ -97,6 +98,50 @@ export class SalesController {
     @Query() filter: SalesSummaryFilterDto,
   ) {
     return this.salesService.profitSummary(ctx, filter);
+  }
+
+  @Get('receipts')
+  @AllowedFor('OWNER', 'FULL_EMPLOYEE', 'MINI_EMPLOYEE')
+  @RequiresService('sales.history')
+  @ApiOperation({
+    summary: 'Sales history, one row per receipt',
+    description:
+      'Each receipt: number, date, seller, client, line and piece counts, total paid and total profit. ' +
+      'Same filters as GET /sales; `q` finds receipts by product, client name/phone or receipt number. ' +
+      'Page 1 also returns whole-filter totals.',
+  })
+  @ApiResponse({ status: 200, type: ReceiptsPage })
+  findReceipts(@CurrentActorContext() ctx: ActorContext, @Query() filter: ReceiptsFilterDto) {
+    return this.salesService.findReceipts(ctx, filter);
+  }
+
+  @Get('receipts/:receiptId')
+  @AllowedFor('OWNER', 'FULL_EMPLOYEE', 'MINI_EMPLOYEE')
+  @RequiresService('sales.history')
+  @ApiOperation({ summary: 'Every line of one receipt, live and voided, for the receipt popup' })
+  @ApiResponse({ status: 404, description: 'No such receipt on these books' })
+  findReceipt(@CurrentActorContext() ctx: ActorContext, @Param('receiptId') receiptId: string) {
+    return this.salesService.findReceipt(ctx, receiptId);
+  }
+
+  @Post('receipts/:receiptId/reject')
+  @AllowedFor('OWNER', 'FULL_EMPLOYEE', 'MINI_EMPLOYEE')
+  @RequiresService('sales.record')
+  @ApiOperation({
+    summary: 'Reject a whole receipt recorded by mistake',
+    description:
+      'Voids every live line and returns its pieces to the lots they came off, in one transaction — all or ' +
+      'nothing. Same rules as rejecting one sale; lines already voided are skipped (safe to replay).',
+  })
+  @ApiResponse({ status: 201, description: 'Receipt rejected and stock restored' })
+  @ApiResponse({ status: 404, description: 'No such receipt on these books' })
+  @ApiResponse({ status: 409, description: 'Mini employee: handover pending, or the sales are already settled' })
+  rejectReceipt(
+    @CurrentActorContext() ctx: ActorContext,
+    @Param('receiptId') receiptId: string,
+    @Body() dto: RejectSaleDto,
+  ) {
+    return this.salesService.rejectReceipt(ctx, receiptId, dto);
   }
 
   @Get('by-receipt/:receiptId')

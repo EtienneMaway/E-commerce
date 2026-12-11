@@ -5,6 +5,8 @@ import { IsUuidOrSelf } from '../../common/actor-filter';
 
 export enum ActivityLogType {
   SALE = 'SALE',
+  /** A receipt, or one line of it, rejected as a mistake (stock returned). */
+  SALE_REJECTED = 'SALE_REJECTED',
   CONSIGNMENT = 'CONSIGNMENT',
   EXTERNAL_PRODUCT_OUT = 'EXTERNAL_PRODUCT_OUT',
   EXTERNAL_PAYMENT_IN = 'EXTERNAL_PAYMENT_IN',

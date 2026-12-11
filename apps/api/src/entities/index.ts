@@ -60,6 +60,7 @@ export { BranchTransferItem } from './branch-transfer-item.entity';
 export { BranchTransferLotDraw } from './branch-transfer-lot-draw.entity';
 export { BranchBalance } from './branch-balance.entity';
 export { BranchGivenPrice } from './branch-given-price.entity';
+export { RememberedSellingPrice } from './remembered-selling-price.entity';
 export {
   BranchPayment,
   BranchPaymentStatus,

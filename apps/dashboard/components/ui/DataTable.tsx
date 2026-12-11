@@ -22,10 +22,12 @@ interface Props<T> {
   searchFields?: (keyof T)[];
   /** When set, paginate client-side with this many rows per page. */
   pageSize?: number;
+  /** When set, a row is clickable (buttons inside it should stop propagation). */
+  onRowClick?: (row: T) => void;
 }
 
 export function DataTable<T extends object>({
-  columns, data, keyField, searchPlaceholder = 'Search...', searchFields = [], pageSize,
+  columns, data, keyField, searchPlaceholder = 'Search...', searchFields = [], pageSize, onRowClick,
 }: Props<T>) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<string | null>(null);
@@ -133,7 +135,8 @@ export function DataTable<T extends object>({
                 <tr
                   key={String((row as Record<string, unknown>)[keyField as string])}
                   className="data-table-row"
-                  style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)' }}
+                  style={{ background: i % 2 === 0 ? 'var(--card)' : 'var(--surface)', cursor: onRowClick ? 'pointer' : undefined }}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
                 >
                   {columns.map((col) => (
                     <td key={col.key} className="data-table-cell">

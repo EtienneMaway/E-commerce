@@ -99,7 +99,33 @@ async function rejectServerSale(
 async function syncOneRejection(
   rejection: PendingRejection,
 ): Promise<{ ok: boolean; error: unknown }> {
+  if (rejection.receiptId) {
+    return replayWithRetry(() =>
+      salesApi.rejectReceipt(
+        rejection.receiptId!,
+        rejection.reason ? { reason: rejection.reason } : {},
+        replayConfig(rejection.shopId),
+      ),
+    );
+  }
   return rejectServerSale(rejection.saleId, rejection.reason, rejection.shopId);
+}
+
+/** Retry a replay with the same backoff as a single-sale rejection. */
+async function replayWithRetry(call: () => Promise<unknown>): Promise<{ ok: boolean; error: unknown }> {
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      await call();
+      return { ok: true, error: null };
+    } catch (err) {
+      if (!isRetryable(err) || attempt === MAX_ATTEMPTS) return { ok: false, error: err };
+      lastError = err;
+      const backoff = Math.min(BASE_BACKOFF_MS * 2 ** (attempt - 1), MAX_BACKOFF_MS);
+      await delay(backoff + Math.floor(Math.random() * 300));
+    }
+  }
+  return { ok: false, error: lastError };
 }
 
 /**

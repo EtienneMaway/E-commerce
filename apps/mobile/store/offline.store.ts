@@ -147,6 +147,12 @@ export interface PendingRejection {
   syncError: string | null;
   /** Branch the rejection was made in — see `PendingSale.shopId`. */
   shopId?: string | null;
+  /**
+   * Set when the whole receipt was rejected: each of its lines is queued (so the
+   * offline shelf and expense limit adjust), and sync replays ONE
+   * `POST /sales/receipts/:id/reject` — all or nothing on the server.
+   */
+  receiptId?: string | null;
 }
 
 export interface PendingExpense {
@@ -238,6 +244,7 @@ interface OfflineState {
     reason?: string,
     variantId?: string | null,
     profitUsd?: string | null,
+    receiptId?: string | null,
   ) => void;
   /** Queue a mini-employee expense (FC) for sync — used online-fail or offline. */
   recordOfflineExpense: (amount: string, category: string, description?: string) => void;
@@ -349,7 +356,7 @@ export const useOfflineStore = create<OfflineState>()(
           };
         }),
 
-      recordOfflineRejection: (saleId, productName, qtySold, reason, variantId, profitUsd) =>
+      recordOfflineRejection: (saleId, productName, qtySold, reason, variantId, profitUsd, receiptId) =>
         set((s) => {
           // One rejection per sale — tapping twice must not restore twice.
           if (s.pendingRejections.some((r) => r.saleId === saleId)) return {};
@@ -367,6 +374,7 @@ export const useOfflineStore = create<OfflineState>()(
                 recordedAt: new Date().toISOString(),
                 syncError: null,
                 shopId: captureShop(),
+                receiptId: receiptId ?? null,
               },
             ],
             // A server row is always one size (a carton sale is one row per

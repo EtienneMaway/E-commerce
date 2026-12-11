@@ -152,21 +152,35 @@ export function productBlock(b: BlockInput, index: number): ItemBlock {
   };
 }
 
-/** Sale receipt line → block. */
+/**
+ * Sale receipt line → block. A customer receipt only says what was bought and
+ * at what price — no pieces-per-carton or per-piece breakdown (report slips use
+ * `productBlock` and keep every detail):
+ *   1. Jus ice 180ml            38 304 FC
+ *      4 ctn × 9 408 FC
+ *      2 pcs × 336 FC
+ * The carton figure is what was charged per carton (piece price × carton size),
+ * so the lines add up to the total.
+ */
 export function itemBlock(item: ReceiptItem, index: number): ItemBlock {
-  return productBlock(
-    {
-      name: item.productName,
-      qty: item.qty,
-      piecesPerCarton: item.piecesPerCarton,
-      unitPriceFc: item.unitPriceFc,
-      totalFc: item.totalFc,
-      cartonPriceFc: item.cartonPriceFc,
-      cartons: item.cartons,
-      extraPieces: item.extraPieces,
-    },
-    index,
-  );
+  return { title: `${index + 1}. ${item.productName}`, total: formatFc(item.totalFc), details: saleLines(item) };
+}
+
+/** "N ctn × price" and/or "N pcs × price" for one sale line. */
+export function saleLines(item: {
+  qty: number;
+  unitPriceFc: number;
+  piecesPerCarton?: number | null;
+  cartons?: number;
+  extraPieces?: number;
+}): string[] {
+  const ppc = item.piecesPerCarton && item.piecesPerCarton > 0 ? item.piecesPerCarton : 0;
+  const cartons = ppc ? (item.cartons ?? Math.floor(item.qty / ppc)) : 0;
+  const pieces = ppc ? (item.cartons !== undefined ? item.extraPieces ?? 0 : item.qty % ppc) : item.qty;
+  const lines: string[] = [];
+  if (cartons > 0) lines.push(`${cartons} ctn × ${formatFc(item.unitPriceFc * ppc)}`);
+  if (pieces > 0 || lines.length === 0) lines.push(`${pieces} pcs × ${formatFc(item.unitPriceFc)}`);
+  return lines;
 }
 
 /** HTML for a list of blocks (80mm receipts and slips share the CSS classes). */
@@ -203,8 +217,17 @@ export function formatFc(value: number): string {
  * monotonically increasing inside a session. Not for unique identity; the
  * server is the source of truth for that.
  */
+/**
+ * Receipt number, e.g. "R7K2-9QXA": printed on the receipt and shared by every
+ * line of one checkout. Random (two phones checking out at the same instant
+ * must not collide); no 0/O, 1/I/L so it reads back easily. Same shape as the
+ * API's `generateReceiptNumber`; older receipts keep the number they printed.
+ */
+const RECEIPT_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export function generateReceiptId(): string {
-  return Date.now().toString(36).slice(-6).toUpperCase();
+  const group = (): string =>
+    Array.from({ length: 4 }, () => RECEIPT_ALPHABET[Math.floor(Math.random() * RECEIPT_ALPHABET.length)]).join('');
+  return `${group()}-${group()}`;
 }
 
 export function escapeHtml(s: string): string {

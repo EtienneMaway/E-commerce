@@ -322,12 +322,23 @@ describe('ProductGroupsService', () => {
   });
 
   describe('carton cost model', () => {
-    it('rejects when the carton selling price is not above the buying price', async () => {
+    it('allows a carton priced at or below its cost (the apps warn; a loss is sometimes agreed)', async () => {
+      const { service } = makeService();
+      const group = await service.createGroup(CTX, {
+        name: 'casserole',
+        cartonSellingPrice: '8.0000',
+        cartonBuyingPrice: '9.0000',
+        variants: [{ label: 'large', sellingPrice: '6.0000', piecesPerCarton: 1 }],
+      } as never);
+      expect(group.cartonSellingPrice).toBe('8.0000');
+    });
+
+    it('still refuses a carton price of zero', async () => {
       const { service } = makeService();
       await expect(
         service.createGroup(CTX, {
           name: 'casserole',
-          cartonSellingPrice: '8.0000',
+          cartonSellingPrice: '0',
           cartonBuyingPrice: '9.0000',
           variants: [{ label: 'large', sellingPrice: '6.0000', piecesPerCarton: 1 }],
         } as never),
