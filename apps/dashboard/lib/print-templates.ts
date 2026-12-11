@@ -1,4 +1,6 @@
 import { buildDocumentHtml } from './print';
+import { recordedDiscount } from './give-discount';
+import type { ReceiptLineOut } from './receipt-lines';
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
 
@@ -82,25 +84,27 @@ function productBlocksHtml(items: PrintItem[], fmt: (v: string | number) => stri
  * doesn't keep how it was entered, so full cartons + remaining pieces are
  * worked out from the quantity.
  */
-function saleBlocksHtml(items: PrintItem[], fmt: (v: string | number) => string, labels?: Partial<ItemLabels>): string {
+function saleBlocksHtml(lines: ReceiptLineOut[], fmt: (v: string | number) => string, labels?: Partial<ItemLabels>): string {
   const L = { ...DEFAULT_ITEM_LABELS, ...labels };
-  return `<div class="items">${items
+  return `<div class="items">${lines
     .map((it, i) => {
-      const unit = parseFloat(it.unitPrice) || 0;
-      const amount = it.amount ?? (unit * it.quantity).toFixed(4);
+      // A discounted line prints at its price before the discount; the
+      // receipt subtracts the discount once, under the products.
+      const saved = it.discountFc && it.discountFc > 0 ? it.discountFc : 0;
+      const unit = it.unitPriceFc + saved / Math.max(1, it.qty);
       const ppc = it.piecesPerCarton && it.piecesPerCarton > 0 ? it.piecesPerCarton : 0;
-      const cartons = ppc ? Math.floor(it.quantity / ppc) : 0;
-      const pieces = ppc ? it.quantity % ppc : it.quantity;
-      const lines: string[] = [];
-      if (cartons > 0) lines.push(`${cartons} ${L.ctn} &times; <b>${fmt((unit * ppc).toFixed(4))}</b>`);
-      if (pieces > 0 || lines.length === 0) lines.push(`${pieces} ${L.pcs} &times; <b>${fmt(it.unitPrice)}</b>`);
+      const cartons = ppc ? (it.cartons ?? Math.floor(it.qty / ppc)) : 0;
+      const pieces = ppc ? (it.cartons !== undefined ? it.extraPieces ?? 0 : it.qty % ppc) : it.qty;
+      const out: string[] = [];
+      if (cartons > 0) out.push(`${cartons} ${L.ctn} &times; <b>${fmt((unit * ppc).toFixed(4))}</b>`);
+      if (pieces > 0 || out.length === 0) out.push(`${pieces} ${L.pcs} &times; <b>${fmt(unit.toFixed(4))}</b>`);
       return `<div class="item">
         <div class="item-head">
           <span class="item-no">${i + 1}</span>
-          <span class="item-name">${esc(cap(it.productName))}${it.sizeLabel ? ` <span class="muted">— ${esc(it.sizeLabel)}</span>` : ''}</span>
-          <span class="item-amt">${fmt(amount)}</span>
+          <span class="item-name">${esc(cap(it.productName))}</span>
+          <span class="item-amt">${fmt((it.totalFc + saved).toFixed(4))}</span>
         </div>
-        ${lines.map((l) => `<div class="item-sub">${l}</div>`).join('')}
+        ${out.map((l) => `<div class="item-sub">${l}</div>`).join('')}
       </div>`;
     })
     .join('')}</div>`;
@@ -114,9 +118,20 @@ export interface ConsignmentPrintData {
   status: string;
   note: string | null;
   createdAt: string;
-  items: { productName: string; variantLabel?: string | null; quantity: number; agreedUnitPrice: string; piecesPerCarton?: number | null }[];
+  items: {
+    productName: string;
+    variantLabel?: string | null;
+    quantity: number;
+    agreedUnitPrice: string;
+    piecesPerCarton?: number | null;
+    /** Price before the owner's quantity discount (with quantityDiscountPct). */
+    originalUnitPrice?: string | null;
+    quantityDiscountPct?: string | null;
+  }[];
   formatCurrency: (v: string | number) => string;
   t: {
+    /** Label of the one discount line under the products, e.g. "Discount". */
+    discount?: string;
     items?: Partial<ItemLabels>;
     title: string;
     from: string;
@@ -165,13 +180,8 @@ export interface ExternalProductPrintData {
 }
 
 export interface SaleReceiptPrintData {
-  items: {
-    productName: string;
-    qtySold: number;
-    salePrice: string;
-    piecesPerCarton?: number | null;
-    sizeLabel?: string | null;
-  }[];
+  /** Receipt lines in USD (`saleRowsToReceiptLines` with rate 1): cartons regrouped, discounts carried. */
+  lines: ReceiptLineOut[];
   date: string;
   /** Printed under the title, e.g. "Receipt R7K2-9QXA". */
   receiptId?: string | null;
@@ -188,6 +198,8 @@ export interface SaleReceiptPrintData {
     cartonPrice: string;
     pcsPerCarton: string;
     receiptNo?: string;
+    subtotal?: string;
+    discount?: string;
   };
 }
 
@@ -197,6 +209,15 @@ export function consignmentHtml(data: ConsignmentPrintData): string {
   const total = data.items.reduce(
     (s, it) => s + parseFloat(it.agreedUnitPrice) * it.quantity,
     0,
+  );
+  // The owner's quantity discount, once for the whole give (the products keep
+  // the price owed; the total is what they owe).
+  const discount = recordedDiscount(
+    data.items.map((it) => ({
+      quantity: it.quantity,
+      price: it.agreedUnitPrice,
+      originalPrice: it.quantityDiscountPct != null ? it.originalUnitPrice : null,
+    })),
   );
   const blocks = productBlocksHtml(
     data.items.map((it) => ({
@@ -219,7 +240,11 @@ export function consignmentHtml(data: ConsignmentPrintData): string {
     <hr class="divider" />
     ${blocks}
     <hr class="divider-solid" />
-    <table><tr class="total-row">
+    <table>${
+      discount > 0
+        ? `<tr><td colspan="3">${esc(data.t.discount ?? 'Discount')}</td><td class="right">− ${data.formatCurrency(discount.toFixed(4))}</td></tr>`
+        : ''
+    }<tr class="total-row">
       <td colspan="3">${data.t.grandTotal}</td>
       <td class="right">${data.formatCurrency(total.toFixed(4))}</td>
     </tr></table>`;
@@ -432,26 +457,19 @@ export function singleExternalTxHtml(data: SingleExternalTxPrintData): string {
 /* ── 4. Sale Receipt ───────────────────────────────────────────────────── */
 
 export function saleReceiptHtml(data: SaleReceiptPrintData): string {
-  const grandTotal = data.items.reduce(
-    (s, it) => s + parseFloat(it.salePrice) * it.qtySold,
-    0,
-  );
-  const blocks = saleBlocksHtml(
-    data.items.map((it) => ({
-      productName: it.productName,
-      sizeLabel: it.sizeLabel,
-      quantity: it.qtySold,
-      unitPrice: it.salePrice,
-      piecesPerCarton: it.piecesPerCarton,
-    })),
-    data.formatCurrency,
-    data.t.items,
-  );
+  const grandTotal = data.lines.reduce((s, it) => s + it.totalFc, 0);
+  const discount = data.lines.reduce((s, it) => s + (it.discountFc ?? 0), 0);
+  const blocks = saleBlocksHtml(data.lines, data.formatCurrency, data.t.items);
 
   const bodyHtml = `
     ${blocks}
     <hr class="divider-solid" />
-    <table><tr class="total-row">
+    <table>${
+      discount > 0
+        ? `<tr><td colspan="3">${esc(data.t.subtotal ?? 'Subtotal')}</td><td class="right">${data.formatCurrency((grandTotal + discount).toFixed(4))}</td></tr>
+      <tr><td colspan="3">${esc(data.t.discount ?? 'Discount')}</td><td class="right">− ${data.formatCurrency(discount.toFixed(4))}</td></tr>`
+        : ''
+    }<tr class="total-row">
       <td colspan="3">${data.t.grandTotal}</td>
       <td class="right">${data.formatCurrency(grandTotal.toFixed(4))}</td>
     </tr></table>`;

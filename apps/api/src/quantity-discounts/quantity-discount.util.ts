@@ -72,3 +72,54 @@ export function quantityTierLabel(
 function order(tier: 'half_dozen' | 'dozen' | 'carton'): number {
   return tier === 'carton' ? 3 : tier === 'dozen' ? 2 : 1;
 }
+
+/** Labels written into the discount reason (also read back by the apps). */
+const TIER_REASON: Record<'half_dozen' | 'dozen' | 'carton', string> = {
+  half_dozen: 'half dozen',
+  dozen: 'dozen',
+  carton: 'carton',
+};
+
+export interface GiveDiscount {
+  /** What the recipient owes per piece, after the discount. */
+  price: string;
+  /** The price before the discount, or null when no tier applies. */
+  originalPrice: string | null;
+  /** Percentage applied (0 when none). */
+  pct: number;
+  reason: string | null;
+}
+
+/**
+ * The owner's quantity discount on goods GIVEN (to a mini, a debtor or another
+ * branch): the same tiers as at checkout, resolved per product from its own
+ * quantity and carton size. No tier reached → the price is unchanged.
+ */
+export function discountGivenPrice(
+  price: string,
+  qty: number,
+  piecesPerCarton: number | null | undefined,
+  cfg: QuantityDiscountTiers,
+): GiveDiscount {
+  const pct = resolveQuantityDiscountPercent(qty, piecesPerCarton, cfg);
+  if (pct <= 0) return { price, originalPrice: null, pct: 0, reason: null };
+  const tier = quantityTierLabel(qty, piecesPerCarton, cfg);
+  const discounted = (Number(price) * (1 - pct / 100)).toFixed(4);
+  return {
+    price: discounted,
+    originalPrice: Number(price).toFixed(4),
+    pct,
+    reason: `Quantity discount: ${tier ? TIER_REASON[tier] : 'quantity'} (${pct}%)`,
+  };
+}
+
+/**
+ * The branch's quantity-discount tiers for an owner's give, or an error message
+ * when they can't be used (switched off in Settings).
+ */
+export function tiersForGive(
+  row: { enabled: boolean; halfDozenPercent: string; dozenPercent: string; cartonPercent: string } | null,
+): QuantityDiscountTiers | null {
+  if (!row || !row.enabled) return null;
+  return { halfDozenPercent: row.halfDozenPercent, dozenPercent: row.dozenPercent, cartonPercent: row.cartonPercent };
+}

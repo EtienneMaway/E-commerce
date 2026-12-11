@@ -31,7 +31,9 @@ import {
   StockMovementReason,
   SupplierDebt,
   User,
+  QuantityDiscount,
 } from '../entities';
+import { discountGivenPrice, tiersForGive, type QuantityDiscountTiers } from '../quantity-discounts/quantity-discount.util';
 import { givenGoodsPrices, landingPrices } from '../inventory/remembered-prices';
 import { CreateConsignmentDto } from './dto/create-consignment.dto';
 import { ListConsignmentsDto } from './dto/list-consignments.dto';
@@ -125,6 +127,18 @@ export class ConsignmentsService {
       ? givingCustody.custodianId
       : IsNull();
 
+    // The owner's quantity discount on what they give (never an employee's).
+    let giveTiers: QuantityDiscountTiers | null = null;
+    if (dto.applyQuantityDiscount) {
+      if (ctx.tier !== 'OWNER') {
+        throw new ForbiddenException('Only the owner can apply a discount to goods given');
+      }
+      giveTiers = tiersForGive(await this.requestRepo.manager.findOne(QuantityDiscount, { where: readScope(ctx) }));
+      if (!giveTiers) {
+        throw new BadRequestException('Quantity discounts are switched off — turn them on in Settings first');
+      }
+    }
+
     // Soft-validate stock + apply pricing rule per item
     const itemEntities: ConsignmentItem[] = [];
     for (const dto_item of dto.items) {
@@ -163,17 +177,28 @@ export class ConsignmentsService {
         ? variant.piecesPerCarton
         : stockEntries[0]?.piecesPerCarton ?? null;
 
+      // Each item gets the tier its own quantity reaches; the price before it is kept.
+      const discount = giveTiers
+        ? discountGivenPrice(priceCheck.effectiveUnitPrice, dto_item.quantity, piecesPerCarton, giveTiers)
+        : null;
+      const discounted = !!discount?.originalPrice;
+
       itemEntities.push(
         this.itemRepo.create({
           productName,
           variantId: variant?.id ?? null,
           groupId: variant?.groupId ?? null,
           quantity: dto_item.quantity,
-          agreedUnitPrice: priceCheck.effectiveUnitPrice,
+          agreedUnitPrice: discounted ? discount!.price : priceCheck.effectiveUnitPrice,
           unitCost,
           actorId,
-          originalUnitPrice: priceCheck.originalUnitPrice,
-          discountReason: priceCheck.originalUnitPrice ? dto_item.discountReason ?? null : null,
+          originalUnitPrice: discounted ? discount!.originalPrice : priceCheck.originalUnitPrice,
+          discountReason: discounted
+            ? discount!.reason
+            : priceCheck.originalUnitPrice
+              ? dto_item.discountReason ?? null
+              : null,
+          quantityDiscountPct: discounted ? discount!.pct.toFixed(2) : null,
           piecesPerCarton,
         }),
       );
@@ -366,7 +391,12 @@ export class ConsignmentsService {
       .createQueryBuilder()
       .select('DISTINCT ON (i.product_name, i.variant_id) i.product_name', 'productName')
       .addSelect('i.variant_id', 'variantId')
-      .addSelect('i.agreed_unit_price', 'agreedUnitPrice')
+      // The price before an owner's quantity discount, so the next give
+      // doesn't start already discounted.
+      .addSelect(
+        'CASE WHEN i.quantity_discount_pct IS NOT NULL THEN i.original_unit_price ELSE i.agreed_unit_price END',
+        'agreedUnitPrice',
+      )
       .addSelect('r.created_at', 'givenAt')
       .from('consignment_items', 'i')
       .innerJoin('consignment_requests', 'r', 'r.id = i.consignment_request_id')

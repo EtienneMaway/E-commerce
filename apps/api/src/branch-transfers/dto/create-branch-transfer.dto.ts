@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDecimal,
   IsInt,
   IsOptional,
@@ -61,4 +62,14 @@ export class CreateBranchTransferDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  @ApiPropertyOptional({
+    example: true,
+    description:
+      "Owner only: apply the shop's quantity discount (½ dozen / dozen / carton tiers from Settings) to every " +
+      "line — each gets the tier its own quantity reaches. The remembered given price stays the undiscounted one.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  applyQuantityDiscount?: boolean;
 }

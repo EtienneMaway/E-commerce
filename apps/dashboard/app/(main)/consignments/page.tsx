@@ -31,6 +31,8 @@ interface ConsignmentItem {
   actor?: { id: string; username: string } | null;
   originalUnitPrice?: string | null;
   discountReason?: string | null;
+  /** The owner's quantity discount on this give (%), with originalUnitPrice. */
+  quantityDiscountPct?: string | null;
 }
 
 interface ConsignmentRequest {
@@ -163,7 +165,7 @@ function OutgoingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         // Each line's own carton size (sized products have one per size) and its size label.
         items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: it.piecesPerCarton ?? ppcMap.get(it.productName) ?? null })),
         formatCurrency: fmt,
-        t: { items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+        t: { discount: t.giveDiscount.discountLine, items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
     <div className="data-table-wrap">
@@ -302,7 +304,7 @@ function IncomingTab({ expandedId, setExpandedId }: { expandedId: string | null;
         // Each line's own carton size (sized products have one per size) and its size label.
         items: (printRow?.items ?? []).map((it) => ({ ...it, piecesPerCarton: it.piecesPerCarton ?? ppcMap.get(it.productName) ?? null })),
         formatCurrency: fmt,
-        t: { items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
+        t: { discount: t.giveDiscount.discountLine, items: t.print.items, title: t.print.consignmentNote, from: t.print.from, to: t.print.to, date: t.print.date, status: t.print.status, product: t.print.product, qty: t.print.qty, unitPrice: t.print.unitPrice, total: t.print.total, note: t.print.note, grandTotal: t.print.grandTotal, cartonPrice: t.print.cartonPrice, pcsPerCarton: t.print.pcsPerCarton },
       })}
     />
     <div className="data-table-wrap">

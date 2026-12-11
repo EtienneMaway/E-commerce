@@ -11,6 +11,7 @@ import {
   BRAND,
   RECEIPT_FOOTER,
   itemBlock,
+  receiptDiscountFc,
   productBlock,
   type ItemBlock,
   type ReceiptData,
@@ -198,6 +199,17 @@ export function encodeReceipt(data: ReceiptData): Uint8Array {
 
   bytes.push(...divider('-'));
 
+  // ── Discount, once for the receipt ──────────────────────────────────────
+  const discount = receiptDiscountFc(data.items);
+  if (discount > 0) {
+    const sub = fc(data.grandTotalFc + discount);
+    bytes.push(...ascii(padRight('Subtotal', COLS - sub.length) + sub));
+    bytes.push(...ENC.LF);
+    const d = `- ${fc(discount)}`;
+    bytes.push(...ascii(padRight('Discount', COLS - d.length) + d));
+    bytes.push(...ENC.LF);
+  }
+
   // ── Total (bold + double-height) ────────────────────────────────────────
   bytes.push(...ENC.BOLD_ON);
   bytes.push(...ENC.DOUBLE_HEIGHT_ON);
@@ -370,6 +382,12 @@ export function encodeReceivedGoodsSlip(slip: ReceivedGoodsSlip): Uint8Array {
   bytes.push(...blocksBytes(receivedGoodsBlocks(slip)));
 
   bytes.push(...divider('-'));
+  if (slip.discountFc > 0) {
+    // The owner's quantity discount, once for the whole give.
+    const d = `- ${fc(slip.discountFc)}`;
+    bytes.push(...ascii(padRight('Discount', COLS - d.length) + d));
+    bytes.push(...ENC.LF);
+  }
 
   bytes.push(...ENC.BOLD_ON);
   bytes.push(...ENC.DOUBLE_HEIGHT_ON);

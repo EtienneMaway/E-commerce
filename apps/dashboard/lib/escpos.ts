@@ -14,6 +14,7 @@
 import {
   RECEIPT_FOOTER,
   itemBlock,
+  receiptDiscountFc,
   type ReceiptData,
   type ReceiptItem,
 } from './thermal-receipt';
@@ -153,6 +154,15 @@ export function encodeReceipt(data: ReceiptData): Uint8Array {
   });
 
   bytes.push(...divider('-'));
+
+  // Discount, once for the receipt.
+  const discount = receiptDiscountFc(data.items);
+  if (discount > 0) {
+    const sub = fc(data.grandTotalFc + discount);
+    bytes.push(...ascii(padRight('Subtotal', COLS - sub.length) + sub), ...ENC.LF);
+    const d = `- ${fc(discount)}`;
+    bytes.push(...ascii(padRight('Discount', COLS - d.length) + d), ...ENC.LF);
+  }
 
   bytes.push(...ENC.BOLD_ON);
   bytes.push(...ENC.DOUBLE_HEIGHT_ON);

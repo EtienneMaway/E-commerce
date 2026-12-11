@@ -28,11 +28,13 @@ import {
   StockCustody,
   StockCustodyStatus,
   StockMovementReason,
+  QuantityDiscount,
 } from '../entities';
 import type { ActorContext } from '../common/types/actor-context';
 import { requireShop } from '../common/shop-scope';
 import { StockMovementsService } from '../stock-movements/stock-movements.service';
 import { CurrencyService } from '../currency/currency.service';
+import { discountGivenPrice, tiersForGive, type QuantityDiscountTiers } from '../quantity-discounts/quantity-discount.util';
 import { CreateBranchTransferDto } from './dto/create-branch-transfer.dto';
 import { CreateBranchPaymentDto } from './dto/create-branch-payment.dto';
 import { ListBranchTransfersDto } from './dto/list-branch-transfers.dto';
@@ -216,6 +218,20 @@ export class BranchTransfersService {
       typedPrice.set(name, price);
     }
 
+    // The owner's quantity discount on this send — never a custodian's.
+    let giveTiers: QuantityDiscountTiers | null = null;
+    if (dto.applyQuantityDiscount) {
+      if (!actor.isOwner) {
+        throw new ForbiddenException('Only the owner can apply a discount to goods given');
+      }
+      giveTiers = tiersForGive(
+        await this.dataSource.manager.findOne(QuantityDiscount, { where: { orgId: ctx.orgId, shopId: fromShopId } }),
+      );
+      if (!giveTiers) {
+        throw new BadRequestException('Quantity discounts are switched off — turn them on in Settings first');
+      }
+    }
+
     const saved = await this.dataSource.transaction(async (manager) => {
       const transfer = manager.create(BranchTransfer, {
         orgId: ctx.orgId,
@@ -315,7 +331,17 @@ export class BranchTransfersService {
 
       let total = new Decimal(0);
       for (const item of transfer.items) {
-        item.givenPrice = priceOf.get(item.productName)!;
+        const price = priceOf.get(item.productName)!;
+        // Each line gets the tier its own quantity reaches; the remembered price
+        // above stays the undiscounted one.
+        const discount = giveTiers ? discountGivenPrice(price, item.quantity, item.piecesPerCarton, giveTiers) : null;
+        if (discount?.originalPrice) {
+          item.givenPrice = discount.price;
+          item.originalGivenPrice = discount.originalPrice;
+          item.quantityDiscountPct = discount.pct.toFixed(2);
+        } else {
+          item.givenPrice = price;
+        }
         total = total.plus(new Decimal(item.givenPrice).mul(item.quantity));
       }
       transfer.totalValue = total.toFixed(4);

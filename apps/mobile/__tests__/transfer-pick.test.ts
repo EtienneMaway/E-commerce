@@ -47,14 +47,25 @@ describe('transfer pick — sized, all sizes', () => {
   });
 });
 
-describe('transfer pick — sized, split', () => {
-  it('needs a ticked size and pieces for each', () => {
-    const base = { ...emptyPick(), mode: 'split' as const };
-    expect(resolvePick(sized, base).issue).toEqual({ kind: 'noSizes' });
-    expect(resolvePick(sized, { ...base, sizeOn: { L: true } }).issue).toEqual({ kind: 'empty', size: 'Large' });
-    const r = resolvePick(sized, { ...base, sizeOn: { L: true, M: true }, sizePieces: { L: '5', M: '1', S: '3' } });
+describe('transfer pick — sized, loose pieces of chosen sizes', () => {
+  it('only loose pieces: just the chosen sizes go', () => {
+    const r = resolvePick(sized, { ...emptyPick(), loose: { L: 5, M: 1 } });
+    expect(r.issue).toBeNull();
     expect(r.items.map((i) => [i.variantId, i.quantity])).toEqual([['L', 5], ['M', 1]]);
-    expect(resolvePick(sized, { ...base, sizeOn: { S: true }, sizePieces: { S: '4' } }).issue).toEqual({ kind: 'tooManyPieces', size: 'Small', max: 3 });
+  });
+
+  it('cartons + loose pieces add up per size', () => {
+    // 1 carton = L 2, S 1, M 1; plus 3 loose Large → L 5.
+    const r = resolvePick(sized, { ...emptyPick(), cartons: '1', loose: { L: 3 } });
+    expect(r.items.map((i) => [i.variantId, i.quantity])).toEqual([['L', 5], ['S', 1], ['M', 1]]);
+  });
+
+  it('a size over its stock is refused', () => {
+    expect(resolvePick(sized, { ...emptyPick(), cartons: '1', loose: { L: 4 } }).issue).toEqual({
+      kind: 'tooManyCombined',
+      size: 'Large',
+      max: 5,
+    });
   });
 });
 

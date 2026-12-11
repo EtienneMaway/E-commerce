@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, TextInput } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { inventoryApi, type ProductSummary } from '../../lib/api';
+import { inventoryApi, productGroupsApi, type ProductSummary } from '../../lib/api';
 import { QK } from '../../lib/query-keys';
 import { Input } from '../ui/Input';
 import { Button } from '../ui/Button';
@@ -42,6 +42,15 @@ interface Line {
   transport: string;
 }
 
+/** A sized (multi-size) product on this restock: cartons fill every size, each size stays editable. */
+interface SizedLine {
+  productName: string;
+  groupId: string;
+  cartons: string;
+  /** Pieces per size, by variantId. */
+  sizeQty: Record<string, string>;
+}
+
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const num = (s: string): number => Math.max(0, parseFloat(s.replace(',', '.')) || 0);
 
@@ -56,6 +65,7 @@ export function RestockModal({ visible, onClose }: Props) {
   // Changing your own prices is owner-only (the API enforces it too).
   const isOwner = usePersonaStore((s) => s.kind) === 'self';
   const [lines, setLines] = useState<Line[]>([]);
+  const [sizedLines, setSizedLines] = useState<SizedLine[]>([]);
   const [search, setSearch] = useState('');
   /** The "Browse all products" sheet on top of this form. */
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -67,8 +77,12 @@ export function RestockModal({ visible, onClose }: Props) {
     enabled: visible && !isOffline,
   });
 
+  // Simple products with own stock to restock, and sized products (by size or carton).
   const restockable = useMemo(
-    () => (data ?? []).filter((p) => p.kind !== 'group' && p.restockBase),
+    () =>
+      (data ?? []).filter((p) =>
+        p.kind === 'group' ? !!p.groupId && (p.variants ?? []).length > 0 : !!p.restockBase,
+      ),
     [data],
   );
   const byName = useMemo(
@@ -77,9 +91,16 @@ export function RestockModal({ visible, onClose }: Props) {
   );
   // Products not yet on this restock.
   const available = useMemo(() => {
-    const taken = new Set(lines.map((l) => l.productName));
+    const taken = new Set([...lines.map((l) => l.productName), ...sizedLines.map((l) => l.productName)]);
     return restockable.filter((p) => !taken.has(p.productName));
-  }, [restockable, lines]);
+  }, [restockable, lines, sizedLines]);
+  /** Price shown next to a product in the pickers. */
+  const priceHint = (p: ProductSummary): string =>
+    p.kind === 'group'
+      ? p.cartonSellingPrice
+        ? `${t.restock.cartonShort} ${fmt(p.cartonSellingPrice, 0)}`
+        : t.restock.sizesCount((p.variants ?? []).length)
+      : fmt(p.restockBase!.sellingPrice, 0);
   // Suggestions only once something is typed — a long catalogue never shows as a wall.
   const query = search.trim().toLowerCase();
   const matches = useMemo(
@@ -89,6 +110,7 @@ export function RestockModal({ visible, onClose }: Props) {
 
   const reset = (): void => {
     setLines([]);
+    setSizedLines([]);
     setSearch('');
     setBrowseOpen(false);
   };
@@ -98,6 +120,11 @@ export function RestockModal({ visible, onClose }: Props) {
   };
 
   const addLine = (p: ProductSummary): void => {
+    if (p.kind === 'group') {
+      setSizedLines((prev) => [...prev, { productName: p.productName, groupId: p.groupId!, cartons: '', sizeQty: {} }]);
+      setSearch('');
+      return;
+    }
     setLines((prev) => [
       ...prev,
       { productName: p.productName, cartons: '', pieces: '', changePrice: false, newCostFc: '', markup: '', tax: '', transport: '' },
@@ -143,15 +170,38 @@ export function RestockModal({ visible, onClose }: Props) {
     return { ppc, qty: piecesFrom(l.cartons, l.pieces, ppc), old, next };
   });
 
+  // ── Sized products ───────────────────────────────────────────────────────
+  const updateSized = (i: number, patch: Partial<SizedLine>): void =>
+    setSizedLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
+  /** A carton count fills each size with cartons × its pieces per carton; sizes stay editable. */
+  const setSizedCartons = (i: number, value: string): void => {
+    const p = byName.get(sizedLines[i].productName);
+    const n = parseInt(value, 10);
+    const sizeQty: Record<string, string> = {};
+    if (p && n > 0) {
+      for (const v of p.variants ?? []) if (v.piecesPerCarton > 0) sizeQty[v.variantId] = String(n * v.piecesPerCarton);
+    }
+    updateSized(i, { cartons: value, sizeQty });
+  };
+  const sizedItems = (l: SizedLine): { variantId: string; quantity: number }[] =>
+    Object.entries(l.sizeQty)
+      .map(([variantId, q]) => ({ variantId, quantity: parseInt(q, 10) || 0 }))
+      .filter((it) => it.quantity > 0);
+
   const changing = lines.filter((l) => l.changePrice);
+  const lineCount = lines.length + sizedLines.length;
   const canSubmit =
     !isOffline &&
-    lines.length > 0 &&
-    resolved.every((r) => r !== null && r.qty > 0 && (!r.next || r.next.pieceCost > 0));
+    lineCount > 0 &&
+    resolved.every((r) => r !== null && r.qty > 0 && (!r.next || r.next.pieceCost > 0)) &&
+    sizedLines.every((l) => sizedItems(l).length > 0);
 
   const { mutate, isPending } = useMutation({
-    mutationFn: () =>
-      inventoryApi.restock({
+    mutationFn: async () => {
+      // Sized products first (each in its own transaction), then simple products.
+      for (const l of sizedLines) await productGroupsApi.addStock(l.groupId, sizedItems(l));
+      if (lines.length === 0) return;
+      return inventoryApi.restock({
         items: lines.map((l, i) => {
           const r = resolved[i]!;
           if (!r.next) return { productName: l.productName, quantity: r.qty };
@@ -168,7 +218,8 @@ export function RestockModal({ visible, onClose }: Props) {
             },
           };
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.inventoryProducts });
       qc.invalidateQueries({ queryKey: QK.inventory() });
@@ -236,7 +287,7 @@ export function RestockModal({ visible, onClose }: Props) {
               >
                 <Text className="text-text font-semibold flex-1 mr-2">{cap(p.productName)}</Text>
                 <Text className="text-muted text-xs">
-                  {t.restock.inStock(p.totalAvailable)} · {fmt(p.restockBase!.sellingPrice, 0)}
+                  {t.restock.inStock(p.totalAvailable)} · {priceHint(p)}
                 </Text>
               </TouchableOpacity>
             ))
@@ -344,11 +395,82 @@ export function RestockModal({ visible, onClose }: Props) {
           );
         })}
 
+        {sizedLines.map((l, i) => {
+          const p = byName.get(l.productName);
+          if (!p) return null;
+          const variants = p.variants ?? [];
+          const items = sizedItems(l);
+          const pieces = items.reduce((n, it) => n + it.quantity, 0);
+          const valueUsd = items.reduce(
+            (s2, it) => s2 + (parseFloat(variants.find((v) => v.variantId === it.variantId)?.unitCost ?? '0') || 0) * it.quantity,
+            0,
+          );
+          const hasCartons = variants.some((v) => v.piecesPerCarton > 0);
+          return (
+            <View key={l.productName} className="rounded-2xl border border-border bg-surface p-4 mb-4">
+              <View className="flex-row justify-between items-start mb-3">
+                <View className="flex-1 mr-2">
+                  <Text className="text-text font-bold text-base">{cap(l.productName)}</Text>
+                  <Text className="text-muted text-xs mt-0.5">
+                    {t.restock.inStock(p.totalAvailable)} · {t.restock.sizesCount(variants.length)}
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={() => setSizedLines((prev) => prev.filter((_, idx) => idx !== i))} hitSlop={10}>
+                  <Icon name="x" size={18} tone="muted" />
+                </TouchableOpacity>
+              </View>
+
+              {hasCartons && (
+                <Input
+                  label={t.restock.cartons}
+                  value={l.cartons}
+                  onChangeText={(v) => setSizedCartons(i, v.replace(/[^0-9]/g, ''))}
+                  placeholder="0"
+                  keyboardType="number-pad"
+                />
+              )}
+              <Text className="text-muted text-xs -mt-1 mb-2">{t.restock.sizesHint}</Text>
+              {variants.map((v) => (
+                <View key={v.variantId} className="flex-row items-center mb-2">
+                  <View className="flex-1 mr-3">
+                    <Text className="text-text text-sm font-semibold capitalize">{v.label}</Text>
+                    <Text className="text-muted text-[11px]">
+                      {t.restock.inStock(v.available)}
+                      {v.piecesPerCarton > 0 ? ` · ${t.restock.perCarton(v.piecesPerCarton)}` : ''}
+                    </Text>
+                  </View>
+                  <TextInput
+                    value={l.sizeQty[v.variantId] ?? ''}
+                    onChangeText={(q) =>
+                      updateSized(i, { sizeQty: { ...l.sizeQty, [v.variantId]: q.replace(/[^0-9]/g, '') } })
+                    }
+                    placeholder="0"
+                    placeholderTextColor={brand.mutedSubtle}
+                    keyboardType="number-pad"
+                    className="w-24 border border-border rounded-xl px-3 py-2.5 text-text bg-card text-right"
+                  />
+                </View>
+              ))}
+              <View className="flex-row justify-between mt-1">
+                <Text className="text-muted text-xs">{t.restock.totalPieces}</Text>
+                <Text className="text-text text-xs font-bold">{pieces}</Text>
+              </View>
+              {valueUsd > 0 && (
+                <View className="flex-row justify-between mt-0.5">
+                  <Text className="text-muted text-xs">{t.restock.stockValue}</Text>
+                  <Text className="text-text text-xs">{fmt(valueUsd, 0)}</Text>
+                </View>
+              )}
+              <Text className="text-muted text-xs mt-2">{t.restock.sizedPricesHint}</Text>
+            </View>
+          );
+        })}
+
         <Button
-          label={changing.length > 0 ? t.restock.submitWithPrices : t.restock.submit(lines.length)}
+          label={changing.length > 0 ? t.restock.submitWithPrices : t.restock.submit(lineCount)}
           onPress={submit}
           loading={isPending}
-          disabled={lines.length === 0 || isOffline}
+          disabled={lineCount === 0 || isOffline}
           className="mt-2"
         />
       </ScrollView>
@@ -359,7 +481,7 @@ export function RestockModal({ visible, onClose }: Props) {
         items={available.map((p) => ({
           key: p.productName,
           label: p.productName,
-          meta: `${t.restock.inStock(p.totalAvailable)} · ${fmt(p.restockBase!.sellingPrice, 0)}`,
+          meta: `${t.restock.inStock(p.totalAvailable)} · ${priceHint(p)}`,
         }))}
         onPick={(key) => {
           const p = byName.get(key);

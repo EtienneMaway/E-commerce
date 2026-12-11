@@ -238,6 +238,13 @@ export interface ProductSummary {
   variants?: ProductVariantSummary[];
 }
 
+/** Sized (multi-size) products. */
+export const productGroupsApi = {
+  /** Add stock to sizes of one product, in one transaction, at the sizes' current prices. */
+  addStock: (groupId: string, items: { variantId: string; quantity: number }[]) =>
+    api.post(`/product-groups/${groupId}/stock`, { items }).then((r) => r.data),
+};
+
 export const inventoryApi = {
   listProducts: (): Promise<ProductSummary[]> =>
     api.get('/inventory/products').then((r) => r.data),
@@ -318,6 +325,9 @@ export interface ConsignmentItemSummary {
   variantId?: string | null;
   groupId?: string | null;
   variantLabel?: string | null;
+  /** The owner's quantity discount: the price before it, and the %. */
+  originalUnitPrice?: string | null;
+  quantityDiscountPct?: string | null;
 }
 
 export interface ConsignmentSummary {
@@ -1041,6 +1051,9 @@ export interface BranchTransferItem {
   unitCost: string;
   /** Price per piece the receiving branch owes. Null on transfers sent before given prices. */
   givenPrice?: string | null;
+  /** Given price before the owner's quantity discount (null when none). */
+  originalGivenPrice?: string | null;
+  quantityDiscountPct?: string | null;
   variantId: string | null;
   variantLabel: string | null;
   /** Pieces per carton for this line (null when the product has no carton size). */

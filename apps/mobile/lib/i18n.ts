@@ -77,6 +77,21 @@ const en = {
     network: 'Network',
     sales: 'Sales',
   },
+  loosePieces: {
+    add: 'Loose pieces',
+    hintBranch: 'Pieces of chosen sizes, on top of the cartons.',
+    inStock: (n: number) => `In stock: ${n}`,
+    left: (n: number) => `${n} left after the cartons`,
+    done: 'Done',
+    edit: 'Edit loose pieces',
+    clear: 'Clear',
+  },
+  giveDiscount: {
+    toggle: 'Apply quantity discount',
+    hint: (half: number, dozen: number, carton: number) =>
+      `Each product gets its own tier: ½ dozen ${half}% · dozen ${dozen}% · carton ${carton}%`,
+    discountLine: 'Discount',
+  },
   priceMargin: {
     even: 'Same as the agreed / buying price — no profit on this.',
     loss: (amount: string, per?: string) => `Loss of ${amount} per ${per ?? 'piece'} — below the agreed / buying price.`,
@@ -575,6 +590,11 @@ const en = {
     pageOf: (page: number, pages: number) => `Page ${page} of ${pages}`,
   },
   restock: {
+    cartonShort: 'carton',
+    sizesCount: (n: number) => (n === 1 ? '1 size' : `${n} sizes`),
+    sizesHint: 'Cartons fill every size; change any size on its own.',
+    stockValue: 'Stock value (buying price)',
+    sizedPricesHint: "Added at each size's current buying and selling price.",
     title: 'Restock',
     pickProduct: 'Product to restock',
     searchPlaceholder: 'Type a product name…',
@@ -1036,6 +1056,7 @@ const en = {
     perCarton: (n: number) => `${n} pcs / carton`,
     modeWhole: 'All sizes',
     modeSplit: 'Split sizes',
+    piecesEachSize: 'Pieces of every size',
     availPieces: (n: number) => `${n} pcs available`,
     ctnPcs: (c: number, r: number) => (c && r ? `${c} ctn + ${r} pcs` : c ? `${c} ctn` : `${r} pcs`),
     pcsTotal: (n: number) => `${n} pcs`,
@@ -1429,6 +1450,21 @@ const fr: Translations = {
     inventory: 'Inventaire',
     network: 'Réseau',
     sales: 'Ventes',
+  },
+  loosePieces: {
+    add: 'Pièces détachées',
+    hintBranch: 'Des pièces de tailles choisies, en plus des cartons.',
+    inStock: (n: number) => `En stock : ${n}`,
+    left: (n: number) => `${n} restantes après les cartons`,
+    done: 'Terminé',
+    edit: 'Modifier les pièces détachées',
+    clear: 'Effacer',
+  },
+  giveDiscount: {
+    toggle: 'Appliquer la remise sur quantité',
+    hint: (half: number, dozen: number, carton: number) =>
+      `Chaque produit reçoit son palier : ½ douzaine ${half} % · douzaine ${dozen} % · carton ${carton} %`,
+    discountLine: 'Remise',
   },
   priceMargin: {
     even: 'Égal au prix convenu / d’achat — aucun bénéfice.',
@@ -1921,6 +1957,11 @@ const fr: Translations = {
     pageOf: (page: number, pages: number) => `Page ${page} sur ${pages}`,
   },
   restock: {
+    cartonShort: 'carton',
+    sizesCount: (n: number) => (n === 1 ? '1 taille' : `${n} tailles`),
+    sizesHint: 'Les cartons remplissent chaque taille ; modifiez une taille à part.',
+    stockValue: "Valeur du stock (prix d'achat)",
+    sizedPricesHint: "Ajouté au prix d'achat et de vente actuel de chaque taille.",
     title: 'Réapprovisionner',
     pickProduct: 'Produit à réapprovisionner',
     searchPlaceholder: 'Tapez le nom d’un produit…',
@@ -2382,6 +2423,7 @@ const fr: Translations = {
     perCarton: (n: number) => `${n} pcs / carton`,
     modeWhole: 'Toutes les tailles',
     modeSplit: 'Par taille',
+    piecesEachSize: 'Pièces de chaque taille',
     availPieces: (n: number) => `${n} pcs disponibles`,
     ctnPcs: (c: number, r: number) => (c && r ? `${c} ctn + ${r} pcs` : c ? `${c} ctn` : `${r} pcs`),
     pcsTotal: (n: number) => `${n} pcs`,

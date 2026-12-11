@@ -81,3 +81,30 @@ describe('quantityTierLabel', () => {
     expect(quantityTierLabel(12, 24, flat)).toBe('dozen');
   });
 });
+
+import { discountGivenPrice, tiersForGive } from './quantity-discount.util';
+
+describe('discountGivenPrice — the owner discount on goods given', () => {
+  const cfg = { halfDozenPercent: '3', dozenPercent: '5', cartonPercent: '8' };
+
+  it('each line gets the tier its own quantity reaches', () => {
+    expect(discountGivenPrice('10.0000', 30, 24, cfg)).toEqual({
+      price: '9.2000', // carton 8%
+      originalPrice: '10.0000',
+      pct: 8,
+      reason: 'Quantity discount: carton (8%)',
+    });
+    expect(discountGivenPrice('10.0000', 12, 24, cfg).pct).toBe(5);
+    expect(discountGivenPrice('10.0000', 6, null, cfg).pct).toBe(3);
+  });
+
+  it('below half a dozen nothing changes', () => {
+    expect(discountGivenPrice('10.0000', 4, 24, cfg)).toEqual({ price: '10.0000', originalPrice: null, pct: 0, reason: null });
+  });
+
+  it('switched off in Settings gives no tiers', () => {
+    expect(tiersForGive({ enabled: false, ...cfg })).toBeNull();
+    expect(tiersForGive(null)).toBeNull();
+    expect(tiersForGive({ enabled: true, ...cfg })).toEqual(cfg);
+  });
+});

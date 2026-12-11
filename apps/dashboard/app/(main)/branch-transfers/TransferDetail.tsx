@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { recordedDiscount } from '../../../lib/give-discount';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { branchTransfersApi, type BranchTransfer } from '../../../lib/api';
 import { QK } from '../../../lib/query-keys';
@@ -208,6 +209,18 @@ export default function TransferDetail({ transfer, currentShopId, canWrite, onCl
           </table>
         </div>
 
+        {(() => {
+          // The owner's quantity discount, once for the whole send.
+          const saved = recordedDiscount(
+            transfer.items.map((i) => ({ quantity: i.quantity, price: i.givenPrice ?? i.unitCost, originalPrice: i.originalGivenPrice })),
+          );
+          return saved > 0 ? (
+            <div className="flex items-center justify-between text-sm mb-1">
+              <span style={{ color: 'var(--muted)' }}>{t.giveDiscount.discountLine}</span>
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--success)' }}>− {fmt(String(saved))}</span>
+            </div>
+          ) : null;
+        })()}
         <div className="flex items-center justify-between text-sm mb-5">
           <span style={{ color: 'var(--muted)' }}>{t.branchTransfers.totalOwed}</span>
           <span className="font-bold tabular-nums" style={{ color: 'var(--foreground)' }}>
